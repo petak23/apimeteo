@@ -6,6 +6,7 @@ use App\Model;
 use App\Services;
 use App\Services\Logger;
 use Nette\Application\AbortException;
+use Nette\Application\Responses;
 use Nette\Http;
 use Nette\Utils;
 use Nette\Utils\Random;
@@ -37,6 +38,8 @@ class CommPresenter extends BasePresenter
 	public $pv_sessions;
 	/** @var Model\PV_Devices @inject */
 	public $pv_devices;
+	/** @var Model\PV_Updates @inject */
+	public $updates;
 
 	public function actionDefault() : void 
 	{
@@ -230,11 +233,18 @@ class CommPresenter extends BasePresenter
 				"uptime" 		=> $json_msg["uptime"],	// uptime zariadenia
 			];
 			$this->msgProcessor->process_pv( $sessionDevice, $_data, $remoteIp, $logger );  
-
+			
 			$logger->write( Logger::INFO, "OK");
 
-			$this->sendJson(['status' => 200, 'message' => 'OK']);
-			//$this->terminate();
+			$out = ["status" => 200, "message" => "OK"];
+
+			if ($_oa = $this->updates->getActiveOtaUpdate($sessionDevice->device_id, true)) {
+				$logger->write( Logger::INFO,  "[CommPresenter:actionDatajson] OTA update available for device_id: {$sessionDevice->device_id}, update_id: {$_oa['id']}, filename: {$_oa['filename']}" );
+				$out['ota_update'] = $_oa;
+			}
+
+			$this->sendJson($out);
+			$this->terminate();
 				
 		} catch (Throwable $e) {
 			if ($e instanceof AbortException) {
@@ -249,101 +259,83 @@ class CommPresenter extends BasePresenter
 		}
 	}
 
+	private function getUpdateFilename(string $deviceId, string $updateId): string
+	{
+		return __DIR__ . "/../../www/data/{$deviceId}_{$updateId}.bin";
+	}
 
-
-	/**
-	 * Formát data správy:
-	 *      <session>;<SHA256 z payloadu>;<dátum a čas odoslania>;<dĺžka dát>;<data>
-	 * Formát session:
-	 * 			<session_id>:<session_hash>
-	 * Formát dát: (označenie senzora je jedinečná hodnota)
-	 * 			<označenie senzora>:<hodnota>;<označenie senzora>:<hodnota>;... - ak je viac posielaných hodnôt, tak sú oddelené ";"  
-	 * Result:
-	 *      200 - OK
-	 *      400 - other error
-	*/
-	/*public function actionData(): void
+	public function actionUpdate(int $id)
 	{
 		Debugger::enable( Debugger::Production );
 		$logger = new Logger( 'pv-conn' );
 
 		try {
-				
 			$httpRequest = $this->getHttpRequest();
+			$remoteIp = $httpRequest->getRemoteAddress();
+			$logger->setContext("U;{$remoteIp}");
 
-			$remoteIp = $httpRequest->getRemoteAddress(); 
-			$logger->setContext("D");
+			$postSize = strlen($httpRequest->getRawBody());
+			$logger->write(Logger::INFO, "update+ id:{$id}");
 
-			$postMessage = $httpRequest->getRawBody(); // Ulož príchodziu správu zisti jej veľkosť a zaloguj
-			$postSize = strlen( $postMessage );
-			$logger->write( Logger::INFO, "data+ {$postSize}b {$remoteIp}");
-			$logger->write( Logger::INFO, "[{$postMessage}]" );
+			// u.id as update_id, u.device_id, u.fileHash, s.id as session_id, s.hash, s.session_key
+			$update = $this->updates->getUpdateById($id);
+			$logger->setContext("U;{$remoteIp};D:{$update->device_id};U:{$update->id}");
 
-			$msg_parts = explode( ";", $postMessage, 5 );	// Rozdeľ vstupnú správu podľa ";" na 5 častí a skontroluj
-			if( count($msg_parts) < 5 ) {
-				throw new \Exception("Bad request (2). Message is too short! Number of parts: " . count($msg_parts) . ". Required 5!!!");                
+			// zkontrolovat security header x-ra-1
+			$hdr = $httpRequest->getHeader('x-ra-1');
+			if (!$hdr || strlen($hdr) == 0) {
+				$logger->write(Logger::ERROR, "Neni header x-ra-1");
+				throw new \Exception("Auth err 1.");
 			}
-			/*
-			$msg_parts[0] - session
-			$msg_parts[1] - SHA256 z payloadu
-			$msg_parts[2] - dátum a čas odoslania 
-			$msg_parts[3] - dĺžka dát
-			$msg_parts[4] - data
-			* /
-			$session = Strings::trim($msg_parts[0]); 
-			if( Strings::length( $session ) == 0  ) {
-				throw new \Exception("Empty session ID.");
-			} 
-			
-			$sessionData = explode( ":", $session, 2 );
-			if( count($sessionData) != 2 ) { // Musí to byť presne 2 <session_id> a <session_hash>
-				throw new \Exception("Bad request (3). Not valid session data. Must be: <session_id>:<session_hash>");                
-			}
-			$logger->write( Logger::INFO, "S:{$sessionData[0]}"); 
-			$sessionDevice = $this->pv_sessions->checkSession( $sessionData[0], $sessionData[1] ); // Over session id voči session hash
-			$logger->setContext("D;D:{$sessionDevice->deviceId}");
-			
-			array_shift($msg_parts); // Vypustí prvý prvok poľa teda <session>
-			/*
-			$msg_parts[0] - SHA256 z payloadu
-			$msg_parts[1] - dátum a čas odoslania 
-			$msg_parts[2] - dĺžka dát
-			$msg_parts[3] - data
-			* /
-			// TODO vloženie hash hesla z údajov
-			$control_hash = hash('sha256', $msg_parts[1] .";". $msg_parts[2] .";". $msg_parts[3] ."taJne687*+WX_-heslo");
-			if( $control_hash !== $msg_parts[0]  ) {
-				throw new \Exception("Not valid sha256 of message!");
-			}
+			//$sessionIdRemote = $this->decryptDataBlock($hdr, $update['session_key'], $logger);
+			//$sessionIdLocal = "{$update['session_id']}:{$update['hash']}";
+			//if (strcmp($sessionIdRemote, $sessionIdLocal) != 0) {
+			//	$logger->write(Logger::ERROR, "Spatna session remote:{$sessionIdRemote} local:{$sessionIdLocal}");
+			//	throw new \Exception("Auth err 2.");
+			//}
 
-			if( strlen($msg_parts[3]) !== (int)$msg_parts[2]  ) {
-				throw new \Exception("Incorrect data length!");
+			$file = $this->getUpdateFilename($update->device_id, $update->id);
+			if (!file_exists($file)) {
+				$logger->write(Logger::ERROR, "soubor {$file} nenalezen");
+				throw new \Exception("Soubor neexistuje");
 			}
-			
-			array_shift($msg_parts); // Vypustí prvý prvok poľa teda <SHA256 z payloadu>
-			/*
-			Aktuálny formát:
-			$msg_parts[0] - dátum a čas odoslania 
-			$msg_parts[1] - dĺžka dát
-			$msg_parts[2] - data
-			* /
-			$this->msgProcessor->process_pv( $sessionDevice, $msg_parts, $remoteIp, $logger );  
+			$rsp = new Responses\FileResponse($file, 'update.bin', 'application/octet-stream', FALSE);
 
-			$logger->write( Logger::INFO, "OK");
-
-			$this->sendJson(['status' => 200, 'message' => 'OK']);
-				
-		} catch (\Exception $e) {
-			$logger->write( Logger::ERROR,  "ERR: " . get_class($e) . ": " . $e->getMessage() );
-			
+			// nastavit hlavicku s crc
+			$hash = hex2bin($update->fileHash);
 			$httpResponse = $this->getHttpResponse();
-			$httpResponse->setCode(Http\IResponse::S400_BAD_REQUEST );
-			$this->sendJson(['status' => 400, 'message' => "ERR {$e->getMessage()}"]);
+			$httpResponse->setHeader('x-ra-1', $hash);
+
+			$logger->write(Logger::INFO, "OK");
+
+			//TODO nastavit u update stazeno=aktualni cas
+			$this->updates->setUpdateTime($id);
+
+			$this->sendResponse($rsp);
+		} catch (AbortException $e) {
+			throw $e;
+		} catch (\App\Exceptions\NoSessionException $e) {
+
+			$logger->write(Logger::ERROR,  "ERR_01(fu:actionUpdate): " . get_class($e) . ": " . $e->getMessage());
+
+			$httpResponse = $this->getHttpResponse();
+			$httpResponse->setCode(Http\IResponse::S403_Forbidden);
+			$httpResponse->setContentType('text/plain', 'UTF-8');
+			$response = new Responses\TextResponse("ERR {$e->getMessage()}");
+			$this->sendResponse($response);
+			$this->terminate();
+		} catch (\Exception $e) {
+
+			//TODO: zapsat chybu do tabulky chyb
+
+			$logger->write(Logger::ERROR,  "ERR: " . get_class($e) . ": " . $e->getMessage());
+
+			$httpResponse = $this->getHttpResponse();
+			$httpResponse->setCode(Http\IResponse::S400_BadRequest);
+			$httpResponse->setContentType('text/plain', 'UTF-8');
+			$response = new Responses\TextResponse("ERR {$e->getMessage()}");
+			$this->sendResponse($response);
 			$this->terminate();
 		}
-	}*/
-
-
-
-
+	}
 }

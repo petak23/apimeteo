@@ -214,7 +214,8 @@ class DevicesPresenter extends BasePresenter
 		}
 
 		$device = $this->devices->getDevice($id);
-		//dumpe($values, $request->getHeader('Content-Type'), $request->getRawBody());
+		//dumpe($device);
+		$dataDirectory = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'www' . DIRECTORY_SEPARATOR . 'data';
 		if (!$device) {
 			$out = ["status" => 404, "message" => "Zariadenie sa nenašlo"];
 		} else if ($this->user->id != $device->attrs['user_id']) {
@@ -226,8 +227,10 @@ class DevicesPresenter extends BasePresenter
 			$this->user->logout(true);
 			$out = ["status" => 500, "message" => "K tomuto zariadeniu nemáte oprávnený prístup!"];
 		} else if (isset($values['delete'])) {
-			$this->updates->otaDeleteUpdate($id, (int) $values['update_id']);
-			$out = ["status" => 200, "message" => "Aktualizácia bola vymazaná."];
+			$_d = $this->updates->otaDeleteUpdate($id, (int) $values['update_id'], $dataDirectory);
+			$out = $_d == "OK" ? 
+				["status" => 200, "message" => "Aktualizácia bola vymazaná."] : 
+				["status" => 400, "message" => "Došlo k chybe: " . $_d];
 		} else {
 			$fromVersion = $values['fromVersion'] ?? null;
 			$file = $request->getFile('file');

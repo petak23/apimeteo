@@ -53,11 +53,11 @@ final class ViewPresenter extends BasePresenter
 	}
 
 	// TODO: je to potrebné?
-	public function renderViewsdetail(): void
+	/*public function renderViewsdetail(): void
 	{
 		$out = $this->doViewsHome( true );
 		$this->sendJson( [ 'status' => 200, 'data' =>	$out ] );
-	}
+	}*/
 
 	public function renderViews(): void
 	{
@@ -166,7 +166,7 @@ final class ViewPresenter extends BasePresenter
 			} else {
 				if( $id ) {
 					// editace
-					$view = $this->views->findOneBy(["id" => $id, "user_id" => $this->getUser()->id]);
+					$view = $this->views->findOneBy(["id" => $id, "id_user_main" => $this->getUser()->id]);
 					if( $view === null ) {
 						// Logger::log( 'audit', Logger::ERROR ,
 						//	"Uzivatel #{$this->getUser()->id} {$this->getUser()->getIdentity()->username} zkusil pristoupit k cizimu view {$id}" );
@@ -176,15 +176,15 @@ final class ViewPresenter extends BasePresenter
 					}
 				} else {
 					// zalozeni
-					$_post['user_id'] =  $this->getUser()->id ;
+					$_post['id_user_main'] =  $this->getUser()->id ;
 					$row = $this->views->save(0, $_post, true);
-					$id = $row->id;
-
+					$id = $row['id'];
 				}
 			}
 		}
-		$this->flashMessage("Zmeny prevedené.", 'success');
-		$this->redirect('View:edit', $id );
+		$this->sendJson(["status" => 200, "message" => "Graf sa uložil."]);
+		//$this->flashMessage("Zmeny prevedené.", 'success');
+		//$this->redirect('View:edit', $id );
 	}
 
 /*

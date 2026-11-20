@@ -14,13 +14,13 @@ use Nette\Utils\Strings;
 /**
  * Reprezentuje repozitar pre databázovu tabulku
  * 
- * Posledna zmena(last change): 17.07.2026
+ * Posledna zmena(last change): 14.11.2026
  * 
  * @author Ing. Peter VOJTECH ml <petak23@gmail.com>
  * @copyright  Copyright (c) 2012 - 2026 Ing. Peter VOJTECH ml.
  * @license
  * @link       http://petak23.echo-msz.eu
- * @version 1.0.5
+ * @version 1.0.6
  *
  */
 abstract class Table
@@ -32,7 +32,7 @@ abstract class Table
 	protected $connection;
 
 	protected string $tableName;
-	protected Nette\Security\User $user;
+	protected User $user;
 
 	/**
 	 * @param Nette\Database\Context $db
@@ -90,19 +90,15 @@ abstract class Table
 	}
 
 	/** 
-	 * Vracia vyfiltrovane zaznamy na zaklade vstupneho pola
-	 * @param string|string[] $by 
-	 * @return Selection */
-	public function findBy($by): Selection
+	 * Vracia vyfiltrovane zaznamy na zaklade vstupneho poľa */
+	public function findBy(string|array $by): Selection
 	{
 		return $this->getTable()->where($by);
 	}
 
 	/** 
-	 * Rovnak ako findBy ale vracia len jeden zaznam
-	 * @param string|string[] $by
-	 * @return ActiveRow|null */
-	public function findOneBy($by): ?ActiveRow
+	 * Rovnak ako findBy ale vracia len jeden zaznam */
+	public function findOneBy(string|array $by): ?ActiveRow
 	{
 		return $this->findBy($by)->limit(1)->fetch();
 	}
@@ -183,7 +179,7 @@ abstract class Table
 	}
 
 	/** Funkcia pridava alebo aktualizuje v DB podla toho, ci je zadané ID */
-	public function save(mixed $id, iterable $data, bool $return_as_array = false): ActiveRow|null
+	public function save(mixed $id, iterable $data, bool $return_as_array = false): ActiveRow|array|null
 	{
 		$_tmp = (isset($id) && $id) ? $this->oprav($id, $data) : $this->add($data);
 		return ($return_as_array && $_tmp !== null) ? $_tmp->toArray() : $_tmp;
@@ -196,5 +192,18 @@ abstract class Table
 	public function zmaz($id): int
 	{
 		return isset($id) ? $this->find($id)->delete() : 0;
+	}
+
+	public function formatDateTimeValue(mixed $value): ?string
+	{
+		if ($value === null) {
+			return null;
+		}
+
+		if ($value instanceof \DateTimeInterface) {
+			return $value->format('d.m.Y H:i:s');
+		}
+
+		return (string) $value;
 	}
 }
