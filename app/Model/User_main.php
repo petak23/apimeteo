@@ -51,11 +51,21 @@ class User_main extends Table
 	}
 
 	/** 
-	 * Opravý v tabulke záznam s daným id. Ak je 0 tak pridá */
-	public function save(mixed $id, iterable $data, bool $return_as_array = false): ActiveRow|null
+	 * Opraví v tabuľke záznam s daným id. Ak je id prázdne (0/null), tak pridá nový.
+	 * @return ActiveRow|array|null ActiveRow, pri $return_as_array pole z getUser(), null ak záznam s id neexistuje */
+	public function save(mixed $id, iterable $data, bool $return_as_array = false): ActiveRow|array|null
 	{
-		$this->find($id)->update($data);
-		return $return_as_array ? $this->getUser($id, $id, $this->baseUrl, true) : $this->find($id);
+		if (empty($id)) {
+			$row = $this->add($data);
+			return $return_as_array ? $this->getUser($row->id, $row->id, $this->baseUrl, true) : $row;
+		}
+
+		$row = $this->find($id);
+		if ($row === null) {
+			return null;
+		}
+		$row->update($data);
+		return $return_as_array ? $this->getUser((int) $id, (int) $id, $this->baseUrl, true) : $this->find($id);
 	}
 
 	/**
@@ -128,6 +138,9 @@ class User_main extends Table
 	public function getUserBy($by, bool $return_as_array = false): Database\Table\ActiveRow|array|null
 	{
 		$out = $this->findOneBy($by);
+		if ($out === null) {
+			return $return_as_array ? ['status' => 404, 'message' => "Užívateľ sa nenašiel!"] : null;
+		}
 		return $return_as_array ? $this->getUser($out->id, $out->id, $this->baseUrl, true) : $out;
 	}
 
@@ -213,7 +226,7 @@ class User_main extends Table
 	public function updateUserEnrollState(string $email, int $status, int $errCount, int $id_user_roles = 0)
 	{
 		$this->getUserBy(['email' => $email, 'id_user_state' => 1])
-			->update([
+			?->update([
 				'id_user_state' => $status,
 				'id_user_roles' => $id_user_roles,
 				'self_enroll_error_count' => $errCount
@@ -225,7 +238,7 @@ class User_main extends Table
 	 * @return int return number of affected rows */
 	public function deleteUserByEmailEnroll(string $email): int
 	{
-		return strlen($email) ? $this->getUserBy(['email' => $email, 'id_user_state' => 1])->delete() : 0;
+		return strlen($email) ? ($this->getUserBy(['email' => $email, 'id_user_state' => 1])?->delete() ?? 0) : 0;
 	}
 
 	/** Test existencie emailu
@@ -243,6 +256,6 @@ class User_main extends Table
 	public function deleteUser(int $id): int
 	{
 		// Administrátorský účet sa nedá zmazať
-		return ($id > 1) ? $this->getUser($id)->delete() : 0;
+		return ($id > 1) ? ($this->getUser($id)?->delete() ?? 0) : 0;
 	}
 }

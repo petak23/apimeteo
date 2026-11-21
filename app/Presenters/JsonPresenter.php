@@ -60,7 +60,7 @@ final class JsonPresenter extends BasePresenter
 		}
 
 		$device = $this->devices->getDevice($id, true, true);
-		if (!$device) {
+		if (!$this->devices->isFound($device)) {
 			throw new \Exception("Zariadenie s id:{$id} sa nenašlo", 404);
 		}
 
@@ -78,7 +78,6 @@ final class JsonPresenter extends BasePresenter
 			$device = $this->_testIdToken($id, $token);
 		} catch (\Exception $e) {
 			$this->sendJson(['status' => $e->getCode(), 'message' => $e->getMessage()]);
-			return;
 		}
 		
 		// Pridanie stavu jednotlivých senzorov
@@ -115,10 +114,12 @@ final class JsonPresenter extends BasePresenter
 			$device = $this->_testIdToken($id, $token);
 		} catch (\Exception $e) {
 			$this->sendJson(['status' => $e->getCode(), 'message' => $e->getMessage()]);
-			return;
 		}
 		$tempId = -1;
 		$rainId = -1;
+		$tempCurrent = null;
+		$lastDataTime = null;	// reťazec 'd.m.Y H:i:s' (tak ho vracia PV_Devices) alebo null
+		$maxDataTime = 0;
 		$sensors = $device['data']['sensors'];
 		foreach ($sensors as $sensor) {
 			if ($sensor['name'] === $temp) {
@@ -132,14 +133,12 @@ final class JsonPresenter extends BasePresenter
 			}
 		}
 
-		if (isset($lastDataTime)) {
-			if ((time() - ($lastDataTime->getTimestamp())) >  $maxDataTime) {
-				$dataValid = "N";
-			} else {
+		$dataValid = "N";
+		if ($lastDataTime !== null) {
+			$lastDataDt = DateTime::createFromFormat('d.m.Y H:i:s', $lastDataTime);
+			if ($lastDataDt !== false && (time() - $lastDataDt->getTimestamp()) <= $maxDataTime) {
 				$dataValid = "Y";
 			}
-		} else {
-			$dataValid = "N";
 		}
 
 

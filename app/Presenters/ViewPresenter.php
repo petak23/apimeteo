@@ -155,12 +155,16 @@ final class ViewPresenter extends BasePresenter
 		$this->template->url = $url->getAbsoluteUrl() . "chart/view/{$post['token']}/{$id}/?currentweek=1";
 	}
 */
+	/** Stĺpce tabuľky views, ktoré môže vlastník meniť (id a id_user_main nikdy z formulára) */
+	private const VIEW_EDIT_FIELDS = ['name', 'vdesc', 'token', 'vorder', 'render', 'allow_compare', 'app_name'];
+
 	public function actionEdit(int $id = 0): void
 	{
 		if (!$this->user->isLoggedIn()) {
 			$this->sendJson(["status" => 401, "message" => "Nie ste prihlásený!"]);
 		} else {
 			$_post = json_decode(file_get_contents("php://input"), true);
+			$_post = is_array($_post) ? array_intersect_key($_post, array_flip(self::VIEW_EDIT_FIELDS)) : [];
 			if (empty($_post)) {
 				$this->sendJson(["status" => 400, "message" => "Chýbajúce dáta!"]);
 			} else {

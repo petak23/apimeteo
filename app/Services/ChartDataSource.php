@@ -22,14 +22,14 @@ class ChartDataSource
 {
 	use Nette\SmartObject;
 
-	/** @var Model\PV_Sensors */
-	public $pv_sensors;
+	private Model\PV_Sensors $pv_sensors;
 	
 	private Nette\Database\Explorer $database;
 	
-	public function __construct(Nette\Database\Explorer $database)
+	public function __construct(Nette\Database\Explorer $database, Model\PV_Sensors $pv_sensors)
 	{
 		$this->database = $database;
+		$this->pv_sensors = $pv_sensors;
 	}
 
 	private function computeOffset(DateTime $date, DateInterval $time, int $startTs ) : int
@@ -448,7 +448,7 @@ class ChartDataSource
 
 		$view = new View( $viewMeta->name, $viewMeta->vdesc, $viewMeta->allow_compare, $viewMeta->app_name, $viewMeta->render );
 
-		/* id	view_id	vorder	sensor_ids	y_axis	view_source_id	color_1	color_2	view_source_desc */
+		/* id	id_view	vorder	sensor_ids	y_axis	id_view_source	color_1	color_2	view_source_desc */
 		$result = $this->database->query('
 			select vd.*, 
 			vs.short_desc as view_source_desc
@@ -456,9 +456,9 @@ class ChartDataSource
 			from view_detail vd
 			
 			left outer join view_source vs
-			on vd.view_source_id = vs.id
+			on vd.id_view_source = vs.id
 			
-			where vd.view_id = ?
+			where vd.id_view = ?
 			order by vorder asc   
 		', $id );
 
@@ -469,11 +469,16 @@ class ChartDataSource
 
 			$sids = explode( ',' , $row->sensor_ids );
 			foreach( $sids as $sid ) {
-				$vi->pushSensor( $this->pv_sensors->getSensor((int)$sid, true));
+				$sensor = $this->pv_sensors->getSensor((int)$sid, true);
+				if (!is_array($sensor) || $sensor['status'] != 200) {
+					throw new \Exception( "Sensor {$sid} in view {$id} not found.");
+				}
+				unset($sensor['status']);
+				$vi->pushSensor($sensor);
 			}
 
 			$vi->axisY = $row->y_axis;
-			$vi->source = $row->view_source_id;
+			$vi->source = $row->id_view_source;
 			$vi->sourceDesc = $row->view_source_desc;
 			$vi->setColor( 1, $row->color_1 );
 			$vi->setColor( 2, $row->color_2 );
@@ -536,6 +541,28 @@ class ChartDataSource
 		}
 
 		return $out;
+	}
+
+	/** Dátum prvých súhrnných dát senzora (pre graf pokrytia), alebo null ak dáta nie sú */
+	public function getSensorFirstDataDate(int $sensorId): ?DateTime
+	{
+		$first = $this->database->table('sumdata')
+			->where('sensor_id', $sensorId)
+			->min('rec_date');
+		return $first !== null ? DateTime::from($first) : null;
+	}
+
+	/** Mesačné sumy pre impulzné senzory (z denných súhrnov sum_type = 2) */
+	public function getMonthSummaryImp(int $sensorId): array
+	{
+		return $this->database->table('sumdata')
+			->select("DATE_FORMAT(rec_date, ?) AS datum_mesic", '%Y-%m')
+			->select('SUM(sum_val) AS suma')
+			->where('sensor_id', $sensorId)
+			->where('sum_type', 2)
+			->group('datum_mesic')
+			->order('datum_mesic ASC')
+			->fetchAll();
 	}
 
 	public function getMonthSummaryCont($sensorId)

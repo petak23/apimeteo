@@ -106,6 +106,27 @@ abstract class BasePresenter extends Presenter
 		}
 	}
 
+	/**
+	 * Overí, že prihlásený užívateľ je vlastníkom objektu ($ownerId = user_id).
+	 * Ak nie je prihlásený, pošle 401. Ak je vlastník iný, zaloguje pokus do auditu,
+	 * užívateľa odhlási a pošle 500 (rovnako ako PV_Sensors::getAndCheckSensorAccess).
+	 * Pri chybe request ukončí (sendJson).
+	 * @param string $what Popis objektu do logu, napr. "zariadeniu #5" */
+	protected function requireOwner(int $ownerId, string $what): void
+	{
+		$user = $this->getUser();
+		if (!$user->isLoggedIn()) {
+			$this->sendJson(['status' => 401, 'message' => "Pre prístup k {$what} sa musíte prihlásiť!"]);
+		}
+		if ((int) $user->getId() !== $ownerId) {
+			Services\Logger::log('audit', Services\Logger::ERROR,
+				sprintf("Užívateľ #%s (%s) sa pokúšal o prístup k %s, ktoré patrí užívateľovi #%s",
+					$user->getId(), $user->getIdentity()->email, $what, $ownerId));
+			$user->logout(true);
+			$this->sendJson(['status' => 500, 'message' => "K {$what} nemáte oprávnený prístup!"]);
+		}
+	}
+
 	public function beforeRender(): void
 	{
 		$this->template->api_version = $this->api_version;

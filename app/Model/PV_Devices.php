@@ -26,9 +26,11 @@ class PV_Devices
 {
 	use Nette\SmartObject;
 
-	private Database\Table\Selection $devices;
+	/** Zariadenie, ktorého údaje sú verejné aj pre neprihlásených (Devices:deviceone, Sensors:measureslast) */
+	public const PUBLIC_DEVICE_ID = 1;
+
+	private Database\Explorer $database;
 	private Model\PV_Sessions $pv_sessions;
-	private Database\Table\Selection $measures;
 	private Model\PV_Sumdata $sumdata;
 
 	private Model\PV_Sensors $pv_sensors;
@@ -39,11 +41,18 @@ class PV_Devices
 		Model\PV_Sessions $sessions,
 		Model\PV_Sumdata $sumdata
 	) {
-		$this->devices = $database->table("devices");
-		$this->measures = $database->table("measures");
+		$this->database = $database;
 		$this->sumdata = $sumdata;
 		$this->pv_sessions = $sessions;
 		$this->pv_sensors = $pv_sensors;
+	}
+
+	/**
+	 * Vždy nová Selection nad tabuľkou devices.
+	 * Selection sa pri where() mení, preto sa nesmie ukladať do vlastnosti a opakovane používať. */
+	private function devices(): Database\Table\Selection
+	{
+		return $this->database->table("devices");
 	}
 
 	public function getDevicesUser(int $userId): array
@@ -51,7 +60,7 @@ class PV_Devices
 		$rc = new VDevices();
 		// načítame zariadenia
 
-		$result = $this->devices->where(['user_id' => $userId])->order('id ASC');
+		$result = $this->devices()->where(['user_id' => $userId])->order('id ASC');
 
 		if ($result->count() > 0) {
 			$out = [];
@@ -72,7 +81,7 @@ class PV_Devices
 	 *    */
 	public function createDevice(iterable|Database\Table\Selection $values, bool $return_as_array = false): Database\Table\ActiveRow|array
 	{
-		$d = $this->devices->insert($values);
+		$d = $this->devices()->insert($values);
 		if ($return_as_array && $d instanceof Database\Table\ActiveRow) {
 			$d = $d->toArray();
 		}
@@ -81,11 +90,21 @@ class PV_Devices
 
 	public function getDeviceSimple(int $deviceId): Database\Table\ActiveRow|array
 	{
-		if (($_device = $this->devices->get($deviceId)) == null) {
+		if (($_device = $this->devices()->get($deviceId)) == null) {
 			return ['status' => 404, 'message' => "Požadované zariadenie s id='{$deviceId}' som nenašiel.", 'error_n' => 1, 'device_id' => $deviceId];
 		}
 
 		return $_device;
+	}
+
+	/**
+	 * Zistí, či getDevice()/getDeviceBy() zariadenie našli.
+	 * Pri nenájdení vracajú pole ['status' => 404, ...], ktoré je v PHP pravdivé,
+	 * preto nestačí kontrola `if (!$device)`. */
+	public function isFound(VDevice|array|null $device): bool
+	{
+		if ($device instanceof VDevice) return true;
+		return is_array($device) && ($device['status'] ?? 0) == 200;
 	}
 
 	/** Nájdenie zariadenia podľa id */
@@ -107,7 +126,7 @@ class PV_Devices
 		bool $with_sensors = false,
 		bool $return_as_array = false): VDevice|array
   {
-		if (($_device = $this->devices->where($by)->limit(1)->fetch()) == null) {
+		if (($_device = $this->devices()->where($by)->limit(1)->fetch()) == null) {
 			return ['status' => 404, 'message' => "Hľadané zariadenie som nenašiel.", 'error_n' => 2, 'by' => $by];
 		}
 
@@ -160,56 +179,84 @@ class PV_Devices
 	/** Zapíš dobu prevádzky alebo dobu bezporuchovosti vo formáte čísla sekúnd */
 	public function setUptime(int $deviceId, int $uptime): void
 	{
-		if ($deviceId > 0 && $uptime > 0) $this->devices->get($deviceId)->update(['uptime' => $uptime]);
+		if ($deviceId > 0 && $uptime > 0) $this->devices()->get($deviceId)->update(['uptime' => $uptime]);
 	}
 
 	public function updateDevice(int $deviceId, array $data): void
 	{
-		$this->devices->get($deviceId)->update($data);
+		$this->devices()->get($deviceId)->update($data);
 	}
 
 	public function badLogin(int $deviceId): void
 	{
-		$this->devices->get($deviceId)->update(['last_bad_login' => new DateTime ]);
+		$this->devices()->get($deviceId)->update(['last_bad_login' => new DateTime ]);
 	}
 
 	public function deleteConfigRequest(int $deviceId): void
 	{
-		$this->devices->get($deviceId)->update(['config_data' => NULL]);
+		$this->devices()->get($deviceId)->update(['config_data' => NULL]);
 	}
 
+	/**
+	 * Zmaže zariadenie so všetkými závislými údajmi:
+	 * session, prelogin, senzory (cez PV_Sensors::deleteSensor – merania, súhrny, notifikácie, grafy),
+	 * notifikácie zariadenia, OTA aktualizácie a bloby.
+	 * DB zmeny bežia v jednej transakcii (pri chybe sa nezmení nič, ani passphrase či session);
+	 * súbory aktualizácií (www/data) a blobov (data) sa mažú až po úspešnom commite.
+	 */
 	public function deleteDevice(int $id): void
 	{
-		Logger::log('webapp', Logger::DEBUG,  "Mažem session device {$id}");
+		$projectDir = dirname(__DIR__, 2);
+		$updateFiles = [];
+		$blobFiles = [];
 
-		// nejprve zmenit heslo a smazat session, aby se uz nemohlo prihlasit
-		$this->devices->get($id)->update(['passphrase' => 'x']);
-		$this->pv_sessions->deleteSession($id);
-
-		$sens = $this->pv_sensors->getDeviceSensors($id);
-
-		// zmazať data
-		if ($sens->count()) {
-			Logger::log('webapp', Logger::DEBUG,  "Delete measures device {$id}");
-			foreach ($sens as $sensor) {
-				$this->measures->where("sensor_id", $sensor->id)->delete(); 
+		$this->database->transaction(function () use ($id, &$updateFiles, &$blobFiles): void {
+			$device = $this->devices()->get($id);
+			if ($device === null) {
+				throw new Nette\InvalidArgumentException("Zariadenie s id={$id} neexistuje.");
 			}
 
-			Logger::log('webapp', Logger::DEBUG,  "Delete sumdata device {$id}");
+			Logger::log('webapp', Logger::DEBUG,  "Mažem session device {$id}");
+			// najprv zmeniť heslo a zmazať session, aby sa už nemohlo prihlásiť
+			$device->update(['passphrase' => 'x']);
+			$this->pv_sessions->deleteSession($id);
+			$this->database->table('prelogin')->where('device_id', $id)->delete();
 
-			foreach ($sens as $sensor) {
-				$this->sumdata->where("sensor_id", $sensor->id)->delete();	 
+			Logger::log('webapp', Logger::DEBUG,  "Delete sensors device {$id}");
+			$sensorIds = $this->pv_sensors->findBy(['device_id' => $id])->fetchPairs(null, 'id');
+			foreach ($sensorIds as $sensorId) {
+				$this->pv_sensors->deleteSensor((int) $sensorId);
 			}
-			
+
+			// notifikácie zariadenia (cudzí kľúč na devices)
+			$this->database->table('notifications')->where('id_devices', $id)->delete();
+
+			Logger::log('webapp', Logger::DEBUG,  "Delete updates and blobs device {$id}");
+			$updateFiles = $this->database->table('updates')->where('device_id', $id)->where('filename IS NOT NULL')->fetchPairs(null, 'filename');
+			$this->database->table('updates')->where('device_id', $id)->delete();
+			$blobFiles = $this->database->table('blobs')->where('device_id', $id)->where('filename IS NOT NULL')->fetchPairs(null, 'filename');
+			$this->database->table('blobs')->where('device_id', $id)->delete();
+
 			Logger::log('webapp', Logger::DEBUG,  "Delete device {$id}");
+			$this->devices()->where('id', $id)->delete();
+		});
 
-			// zmazať senzory a zariadenia
-			$sens->delete();
-		}
-
-		$this->devices->get($id)->delete();
+		// súbory až po commite – ich zmazanie sa nedá vrátiť
+		$this->deleteFiles($projectDir . DIRECTORY_SEPARATOR . 'www' . DIRECTORY_SEPARATOR . 'data', $updateFiles);
+		$this->deleteFiles($projectDir . DIRECTORY_SEPARATOR . 'data', $blobFiles);
 
 		Logger::log('webapp', Logger::DEBUG,  "Delete OK.");
+	}
+
+	/** Zmaže súbory z adresára; chýbajúce preskočí, neúspech len zaloguje */
+	private function deleteFiles(string $dir, array $fileNames): void
+	{
+		foreach ($fileNames as $fileName) {
+			$file = $dir . DIRECTORY_SEPARATOR . basename((string) $fileName);
+			if (is_file($file) && !@unlink($file)) {
+				Logger::log('webapp', Logger::WARNING, "Súbor {$file} sa nepodarilo zmazať.");
+			}
+		}
 	}
 }
 // ------------------------------------  End class PV_Devices

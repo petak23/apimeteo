@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use Nette;
-use Nette\Bridges\ApplicationLatte\LatteFactory;
+use Nette\Bridges\ApplicationLatte\Template;
 use Nette\Mail;
 
 /**
@@ -46,7 +46,7 @@ class MailService {
 
 	/** 
 	 * Umožňuje využívať v html tele e-mailu v šablonách odkazy pomocou atribútu n:href nebo značky {link} */
-	private function createTemplate(): Nette\Application\UI\Template
+	private function createTemplate(): Template
 	{
 		$template = $this->templateFactory->createTemplate();
 		$template->getLatte()->addProvider('uiControl', $this->linkGenerator);
@@ -54,8 +54,8 @@ class MailService {
 	}
 
 	public function createEmail(string $to, string $template_file_road, array $params): Mail\Message {
-		$latte = $this->latteFactory->create();
-		$html = $latte->renderToString($template_file_road, $params);
+		// šablóna cez TemplateFactory, aby v nej fungovali aj odkazy (n:href, {link})
+		$html = $this->createTemplate()->renderToString($template_file_road, $params);
 
 		$mail = new Mail\Message;
 		$mail->setHtmlBody($html)

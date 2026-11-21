@@ -30,20 +30,25 @@ final class GalleryPresenter extends BasePresenter
 	/** @var Model\PV_Devices @inject */
 	public $devices;
 
-	// hodnoty z konfigurace
-	private $fontName;
-	private $fontNameBold;
-	private $dataRetentionDays;
-	private $appName;
-	private $minYear;
-
 	/** @persistent */
 	public $filterBlack = 1;
 
-	public function __construct(\App\Services\Config $config)
+	// Konfigurácia (links, appName) sa berie z $this->config (Services\ApiConfig, inject v BasePresenter)
+
+	/**
+	 * Nájde zariadenie a overí blob_token. Pri chybe ukončí request cez $this->error().
+	 * @return array Údaje zariadenia (VDevice::$attrs) */
+	private function getDeviceWithToken(int $id, string $token): array
 	{
-		$this->links = $config->links;
-		$this->appName = $config->appName;
+		$device = $this->devices->getDevice($id);
+		if (!$this->devices->isFound($device)) {
+			$this->error('Zariadenie nebolo nájdené');
+		}
+		$attrs = $device->attrs;
+		if ($token === '' || !is_string($attrs['blob_token'] ?? null) || !hash_equals($attrs['blob_token'], $token)) {
+			$this->error('Token nesúhlasí.');
+		}
+		return $attrs;
 	}
 
 
@@ -68,15 +73,9 @@ final class GalleryPresenter extends BasePresenter
 	// https://lovecka.info/raT/gallery/aabbcc/12/
 	public function renderShow(int $id, string $token)
 	{
-		$device = $this->devices->getDevice($id);
-		if (!$device) {
-			$this->error('Zariadenie nebolo nájdené');
-		}
-		if (!$token || ($device['blob_token'] !== $token)) {
-			$this->error('Token nesúhlasí.');
-		}
+		$device = $this->getDeviceWithToken($id, $token);
 
-		$this->template->links = $this->links;
+		$this->template->links = $this->config->getConfig('links');
 		$this->template->maxW = 1800;
 
 		$blobs = $this->blobs->getBlobs($id);
@@ -90,7 +89,7 @@ final class GalleryPresenter extends BasePresenter
 			if (
 				$blob['extension'] === 'jpg'
 				&& $this->filterBlack == 1
-				&& (!strpos($blob['description'], 'BLACK') === FALSE)
+				&& str_contains((string) $blob['description'], 'BLACK')
 			) {
 				// celocerne fotky preskocime
 				continue;
@@ -146,23 +145,15 @@ final class GalleryPresenter extends BasePresenter
 			// vratit, ze je vse beze zmeny
 			$response->setCode(Nette\Http\Response::S304_NotModified);
 			$this->terminate();
-			return;
 		}
 
-		$device = $this->devices->getDevice($id);
-		if (!$device) {
-			$this->error('Zariadenie nebolo nájdené');
-		}
-		if (!$token || ($device['blob_token'] !== $token)) {
-			$this->error('Token nesúhlasí.');
-		}
+		$this->getDeviceWithToken($id, $token);
 
 		$blob = $this->blobs->getBlob($id, $blobid);
 		if (!$blob) {
 			// $this->error('Súbor nebol nájdený alebo k nemu nie sú práva.', Nette\HTTP\Response::S404_NotFound );
 			$response->setCode(Nette\Http\Response::S404_NotFound);
 			$this->terminate();
-			return;
 		}
 
 		$fileName =

@@ -17,22 +17,21 @@ class RaDataSource
 	use Nette\SmartObject;
 
 	// -- DB
-	/** @var Model\PV_Sessions @inject */
-	public $pv_sessions;
-	/** @var Model\PV_Devices @inject */
-	public $pv_devices;
-	/** @var Model\PV_Sensors @inject */
-	public $pv_sensors;
-	/** @var Model\Measures @inject */
-	public $pv_measures;
+	// Pozn.: @inject na vlastnostiach funguje len v presenteroch, v službe zostanú null – preto konštruktor.
+	private Model\PV_Sessions $pv_sessions;
+	private Model\PV_Devices $pv_devices;
 
 	/** @var Nette\Database\Explorer */
 	private $database;
 
 	public function __construct(
-		Nette\Database\Explorer $database
+		Nette\Database\Explorer $database,
+		Model\PV_Sessions $pv_sessions,
+		Model\PV_Devices $pv_devices
 	) {
 		$this->database = $database;
+		$this->pv_sessions = $pv_sessions;
+		$this->pv_devices = $pv_devices;
 	}
 
 
@@ -158,7 +157,7 @@ class RaDataSource
 		if ($saveFirstLogin) {
 			$values['first_login'] = $now;
 		}
-		$this->pv_devices->get($deviceId)->update($values);
+		$this->pv_devices->updateDevice((int) $deviceId, $values);
 		
 		return $row->id;
 	}
@@ -306,15 +305,15 @@ class RaDataSource
 	 * Load information about DEVICE
 	 * @deprecated don't use
 	 */
-	public function getDeviceInfoByLogin(string $login): Table\ActiveRow
+	public function getDeviceInfoByLogin(string $login): ?Table\ActiveRow
 	{
-		return $this->pv_devices->findOneBy(['name'=>$login]);
+		return $this->database->table('devices')->where('name', $login)->limit(1)->fetch();
 		//return $this->database->fetch('SELECT * FROM devices WHERE name = ?', $login);
 	}
 	/** @deprecated don't use */
-	public function getDeviceInfoById(int $id): Table\ActiveRow
+	public function getDeviceInfoById(int $id): ?Table\ActiveRow
 	{
-		return $this->pv_devices->find($id);
+		return $this->database->table('devices')->get($id);
 		//return $this->database->fetch('SELECT * FROM devices WHERE id = ?', $id);
 	}
 	/** @deprecated don't use */

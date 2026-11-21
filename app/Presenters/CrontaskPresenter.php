@@ -67,6 +67,12 @@ final class CrontaskPresenter extends BasePresenter
 	/** @var Model\PV_Notifications @inject */
 	public $notifications;
 
+	/** @var Nette\DI\Container @inject */
+	public $container;
+
+	/** Názov DI služby s exportérom (definuje sa v config/services.neon) */
+	private const EXPORT_SERVICE = 'exportPlugin';
+
 	/**
 	 * @param Services\CrontaskDataSource $datasource
 	 * @param Services\MailService $mailsv
@@ -199,7 +205,12 @@ final class CrontaskPresenter extends BasePresenter
 
 			$ct = 0;
 
-			$exporter = $this->context->getService('exportPlugin');
+			if (!$this->container->hasService(self::EXPORT_SERVICE)) {
+				$logger->write(Logger::WARNING, "Služba '" . self::EXPORT_SERVICE . "' nie je nakonfigurovaná, export sa nevykoná.");
+				$this->template->result = "Export nie je nakonfigurovaný (chýba služba '" . self::EXPORT_SERVICE . "').";
+				return;
+			}
+			$exporter = $this->container->getService(self::EXPORT_SERVICE);
 
 			while (true) {
 				$rows = $this->datasource->getExportData();
@@ -243,115 +254,103 @@ final class CrontaskPresenter extends BasePresenter
 			$logger->write(Logger::INFO, "Done, {$ct} records.");
 		} catch (\Exception $e) {
 			$logger->write(Logger::ERROR,  "ERR: " . get_class($e) . ": " . $e->getMessage());
+			$this->template->result = "ERROR: " . $e->getMessage();
 		}
 	}
 
 /* ----------------------------------------------------------------- */
 
 	/**
-	 * Zkontroluje prekroceni min/max limitu
+	 * Skontroluje prekročenie min/max limitu.
+	 * Vracia LEN polia, ktoré sa majú zmeniť (prázdne pole = nič sa nemení),
+	 * aby uloženie jedného alarmu neprepísalo stav druhého.
 	 */
 	private function checkMinMaxLimits(Table\ActiveRow $sensor, float $value_out): array
 	{
-		$out = [
-			'warn_max_fired' 	=> null,
-			'warn_max_sent'		=> 0,
-			'warn_min_fired' 	=> null,
-			'warn_min_sent'		=> 0,
-			'store_warnings'	=> 0,
-		];
-
-		if (isset($sensor->warn_max) && $sensor->warn_max) { // mame hlidat maximum
-			if ($value_out >= $sensor->warn_max_val) { // prekrocene maximum
-				// zacatek udalosti
-				if (!$sensor->warn_max_fired) { // pokud to nemame zapsane
-					$out['warn_max_fired'] = $sensor->last_data_time;
-					$out['warn_max_sent'] = 0;
-					$out['store_warnings'] = 1;
-					Logger::log(self::NAME,  Logger::INFO,  "MAX reached: {$sensor->id} [{$sensor->device->name}:{$sensor->name}] {$value_out} >= {$sensor->warn_max_val}");
-				}
-
-				// poslani notifikace
-				if ($out['warn_max_fired'] && $out['warn_max_sent'] == 0) {
-					// casova vzdalenost!
-					$utime = (DateTime::from($out['warn_max_fired']))->getTimestamp();
-					if (time() - $utime > $sensor->warn_max_after) {
-						$out['warn_max_sent'] = 1;
-						$out['store_warnings'] = 1;
-						$this->notifications->insert($sensor->device_id,$sensor->device->user_id, $sensor->id, 1, $sensor->warn_max_text, $value_out, $out['warn_max_fired']);
-						Logger::log(self::NAME,  Logger::INFO,  "MAX notification: {$sensor->id} [{$sensor->device->name}:{$sensor->name}] {$value_out} >= {$sensor->warn_max_val} delay={$sensor->warn_max_after} s");
-					}
-				}
-			} else if ($value_out < $sensor->warn_max_val_off) { // jsme OK pod vypinacim limitem
-				if ($sensor->warn_max_fired) { // ale mame znacku, ze jsme nad => smazat
-					$out['warn_max_fired'] = null;
-					$out['store_warnings'] = 1;
-					$this->notifications->insert($sensor->device_id, $sensor->device->user_id, $sensor->id, -1, $sensor->warn_max_text, $value_out, $sensor->last_data_time);
-					Logger::log(self::NAME,  Logger::INFO,  "MAX cleared {$sensor->id} [{$sensor->device->name}:{$sensor->name}] ");
-				}
-			}
+		$out = [];
+		if ($sensor->warn_max) { // máme strážiť maximum
+			$out += $this->checkLimit($sensor, $value_out, 'max');
 		}
+		if ($sensor->warn_min) { // máme strážiť minimum
+			$out += $this->checkLimit($sensor, $value_out, 'min');
+		}
+		return $out;
+	}
 
-		if (isset($sensor->warn_min) && $sensor->warn_min) { // mame hlidat minimum
-			if ($value_out <= $sensor->warn_min_val) { // prekrocene minimum
+	/**
+	 * Kontrola jedného limitu (max alebo min) so zapínacou a vypínacou hodnotou (hysterézia).
+	 * Stav sa berie z DB (warn_*_fired, warn_*_sent), takže oneskorená notifikácia (warn_*_after)
+	 * sa pošle aj pri niektorom z ďalších behov cronu.
+	 * @param string $type 'max' alebo 'min'
+	 * @return array Zmenené polia senzora
+	 */
+	private function checkLimit(Table\ActiveRow $sensor, float $value_out, string $type): array
+	{
+		$out = [];
+		$isMax = $type === 'max';
+		$label = strtoupper($type);
+		$eventType = $isMax ? 1 : 2;
 
-				// zacatek udalosti
-				if (!$sensor->warn_min_fired) { // pokud to nemame zapsane
-					$out['warn_min_fired'] = $sensor->last_data_time;
-					$out['warn_min_sent'] = 0;
-					$out['store_warnings'] = 1;
-					Logger::log(self::NAME, Logger::INFO,  "MIN reached: {$sensor->id} [{$sensor->device->name}:{$sensor->name}] {$value_out} <= {$sensor->warn_min_val}");
-				}
+		$limit = $sensor->{"warn_{$type}_val"};
+		if ($limit === null) {
+			return $out; // limit nie je nastavený
+		}
+		$limitOff = $sensor->{"warn_{$type}_val_off"} ?? $limit;
+		$fired = $sensor->{"warn_{$type}_fired"};
+		$sent = (int) $sensor->{"warn_{$type}_sent"};
+		$after = (int) $sensor->{"warn_{$type}_after"};
+		$text = $sensor->{"warn_{$type}_text"};
+		$sign = $isMax ? '>=' : '<=';
+		$sensorDesc = "{$sensor->id} [{$sensor->device->name}:{$sensor->name}]";
 
-				// poslani notifikace
-				if ($out['warn_min_fired'] && $out['warn_min_sent'] == 0) {
-					// casova vzdalenost!
-					$utime = (DateTime::from($out['warn_min_fired']))->getTimestamp();
-					if (time() - $utime > $sensor->warn_min_after) {
-						$out['warn_min_sent'] = 1;
-						$out['store_warnings'] = 1;
-						$this->notifications->insert($sensor->device_id, $sensor->device->user_id, $sensor->id, 2, $sensor->warn_min_text, $value_out, $out['warn_min_fired']);
-						Logger::log(self::NAME,  Logger::INFO,  "MIN notification: {$sensor->id} [{$sensor->device->name}:{$sensor->name}] {$value_out} <= {$sensor->warn_min_val} delay={$sensor->warn_min_after} s");
-					}
-				}
-			} else if ($value_out > $sensor->warn_min_val_off) { // jsme OK nad limitem
-				if ($sensor->warn_min_fired) { // ale mame znacku, ze jsme pod => smazat
-					$out['warn_min_fired'] = null;
-					$out['store_warnings'] = 1;
-					$this->notifications->insert($sensor->device_id, $sensor->device->user_id, $sensor->id, -2, $sensor->warn_min_text, $value_out, $sensor->last_data_time);
-					Logger::log(self::NAME, Logger::INFO,  "MIN cleared {$sensor->id} [{$sensor->device->name}:{$sensor->name}] ");
-				}
+		$exceeded = $isMax ? $value_out >= $limit : $value_out <= $limit;
+		$cleared = $isMax ? $value_out < $limitOff : $value_out > $limitOff;
+
+		if ($exceeded) {
+			// začiatok udalosti
+			if (!$fired) {
+				$fired = $sensor->last_data_time;
+				$sent = 0;
+				$out["warn_{$type}_fired"] = $fired;
+				$out["warn_{$type}_sent"] = 0;
+				Logger::log(self::NAME, Logger::INFO, "{$label} reached: {$sensorDesc} {$value_out} {$sign} {$limit}");
 			}
+
+			// poslanie notifikácie po uplynutí warn_*_after
+			if ($fired && $sent == 0 && time() - DateTime::from($fired)->getTimestamp() > $after) {
+				$out["warn_{$type}_sent"] = 1;
+				$this->notifications->insert($sensor->device_id, $sensor->device->user_id, $sensor->id, $eventType, $text, $value_out, $fired);
+				Logger::log(self::NAME, Logger::INFO, "{$label} notification: {$sensorDesc} {$value_out} {$sign} {$limit} delay={$after} s");
+			}
+		} else if ($cleared && $fired) {
+			// sme späť za vypínacím limitom, ale máme značku alarmu => zmazať
+			$out["warn_{$type}_fired"] = null;
+			$out["warn_{$type}_sent"] = 0;
+			$this->notifications->insert($sensor->device_id, $sensor->device->user_id, $sensor->id, -$eventType, $text, $value_out, $sensor->last_data_time);
+			Logger::log(self::NAME, Logger::INFO, "{$label} cleared {$sensorDesc}");
 		}
 
 		return $out;
 	}
 
 	/**
-	 * Zkontroluje neaktivitu
+	 * Skontroluje neaktivitu senzora.
+	 * Vracia LEN zmenené pole warn_noaction_fired (prázdne pole = bez zmeny).
 	 */
 	private function checkLastDataTs(Table\ActiveRow $sensor): array
 	{
-		$out = [
-			'warn_noaction_fired' 	=> null,
-			'warn_max_sent'		=> 0,
-			'warn_min_fired' 	=> null,
-			'warn_min_sent'		=> 0,
-			'store_warnings'	=> 0,
-		];
+		$out = [];
 
 		$utime = (DateTime::from($sensor->last_data_time))->getTimestamp();
-		if (time() - $utime > $sensor->msg_rate) { // nechodi zpravy
-			if (!$sensor->warn_noaction_fired) { // nemame to zapsane
+		if (time() - $utime > $sensor->msg_rate) { // nechodia správy
+			if (!$sensor->warn_noaction_fired) { // nemáme to zapísané
 				$out['warn_noaction_fired'] = new DateTime();
-				$out['store_warnings'] = 1;
 				$this->notifications->insert($sensor->device_id, $sensor->device->user_id, $sensor->id, 4, "{$sensor->last_data_time}", 0, new DateTime());
 				Logger::log(self::NAME,  Logger::INFO,  "Notification NO_DATA: {$sensor->id} [{$sensor->device->name}:{$sensor->name}] ");
 			}
-		} else { // zpravy chodi
-			if ($sensor->warn_noaction_fired) { // ale mame znacku, ze nechodi => smazat
+		} else { // správy chodia
+			if ($sensor->warn_noaction_fired) { // ale máme značku, že nechodia => zmazať
 				$out['warn_noaction_fired'] = null;
-				$out['store_warnings'] = 1;
 				$this->notifications->insert($sensor->device_id, $sensor->device->user_id, $sensor->id, -4, "{$sensor->last_data_time}", 0, new DateTime());
 				Logger::log(self::NAME,  Logger::INFO,  "Notification NO_DATA cleared {$sensor->id} [{$sensor->device->name}:{$sensor->name}] ");
 			}
@@ -361,40 +360,32 @@ final class CrontaskPresenter extends BasePresenter
 	}
 
 	/**
-	 * Zkontroluje stav senzoru a pripravi notifikace, pokud jsou nejake ve spatnem stavu
+	 * Skontroluje stav senzorov a pripraví notifikácie, ak sú niektoré v zlom stave
 	 */
 	private function checkSensors(): string
 	{
 		$rows = $this->datasource->getSensors();
+		$checked = 0;
+		$changed = 0;
 		foreach ($rows as $sensor) {
-			$zapisWarningy = 0;
-			$out = [
-				'warn_max_fired' 	=> null,
-				'warn_max_sent'		=> 0,
-				'warn_min_fired' 	=> null,
-				'warn_min_sent'		=> 0,
-				'store_warnings'	=> 0,
-			];
-			$value_out = isset($sensor->last_out_value) ? $sensor->last_out_value : null;
-			
-			if ($value_out != null) {
-				$out = array_merge($out, $this->checkMinMaxLimits($sensor, $value_out));
-				$zapisWarningy += $out['store_warnings'];
-				unset($out['store_warnings']);
-			}
-			
-			if ($sensor->last_data_time && $sensor->device->monitoring) {
-				$out = array_merge($out, $this->checkLastDataTs($sensor));
-				$zapisWarningy += $out['store_warnings'];
-				unset($out['store_warnings']);
+			$checked++;
+			$out = [];
+
+			// pozor: hodnota 0 je platná, preto striktné porovnanie s null
+			if ($sensor->last_out_value !== null) {
+				$out += $this->checkMinMaxLimits($sensor, (float) $sensor->last_out_value);
 			}
 
-			if ($zapisWarningy) {	
+			if ($sensor->last_data_time && $sensor->device->monitoring) {
+				$out += $this->checkLastDataTs($sensor);
+			}
+
+			if ($out) {
 				$this->sensors->save($sensor->id, $out);
-				//$this->datasource->updateSensorsWarnings($out);
+				$changed++;
 			}
 		}
-		return "✅  Checked " . count($rows) . " sensors with " . $zapisWarningy . " warnings.\n";
+		return "✅  Checked {$checked} sensors, {$changed} with changed warnings.\n";
 	}
 
 	/**
@@ -402,44 +393,42 @@ final class CrontaskPresenter extends BasePresenter
 	 */
 	private function sendNotificationMails(Logger $logger): string
 	{
+		// Hodnoty z DB (názvy, popisy, texty varovaní zadáva užívateľ) sa do HTML mailu vkladajú escapované
+		$h = static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
 		$rows = $this->notifications->getNotifications();
 		foreach ($rows as $row) {
 			$type = abs($row->event_type);
 			$prefix = $row->event_type > 0 ? "VAROVANIE: " : "Koniec poplachu: ";
-			$subject = " - {$row->devices->name}:{$row->sensor->name}";
-			$text = "Zariadenie: <b>{$row->devices->name}</b> ({$row->devices->desc})
-								<br>Senzor: <b>{$row->sensor->name}</b> ({$row->sensor->desc})";
-			$ps = $prefix . " " . $subject;
-			if ($type == 1) {
-				$subject = "Hodnota príliš vysoká" . $subject;
+			$eventDesc = match ($type) {
+				1 => "Hodnota príliš vysoká",
+				2 => "Hodnota príliš nízka",
+				4 => "Zo senzora neprichádzajú dáta",
+				default => "Udalosť senzora",
+			};
+			// predmet mailu (čistý text), napr. "VAROVANIE: Hodnota príliš vysoká - PV:meteo:teplota"
+			$ps = "{$prefix}{$eventDesc} - {$row->devices->name}:{$row->sensor->name}";
+			$psHtml = $h($ps);
+
+			$deviceInfo = "Zariadenie: <b>{$h($row->devices->name)}</b> ({$h($row->devices->desc)})
+								<br>Senzor: <b>{$h($row->sensor->name)}</b> ({$h($row->sensor->desc)})";
+			if ($type == 4) {
 				$text =
-					"<p>{$ps}</p>
-					<p><b>{$row->custom_text}<b></p>
+					"<p>{$psHtml}</p>
 					<p>
-						Hodnota: <b>{$row->out_value} {$row->unit}</b>
-						<br>{$text}
-						<br>Čas: <b>{$row->event_ts}</b>
+						{$deviceInfo}
+						<br>Posledné dáta: <b>{$h($row->custom_text)}</b>
+						<br>Aktuálny čas: <b>{$h($row->event_ts)}</b>
 					</p>
 					";
-			} else if ($type == 2) {
-				$subject = "Hodnota príliš nízka" . $subject;
+			} else {
 				$text =
-					"<p>{$ps}</p>
-					<p><b>{$row->custom_text}<b></p>
+					"<p>{$psHtml}</p>
+					<p><b>{$h($row->custom_text)}</b></p>
 					<p>
-						Hodnota: <b>{$row->out_value} {$row->unit}</b>
-						<br>{$text}
-						<br>Čas: <b>{$row->event_ts}</b>
-					</p>
-					";
-			} else if ($type == 4) {
-				$subject = "Zo senzora neprichádzajú dáta" . $subject;
-				$text =
-					"<p>{$ps}</p>
-					<p>
-						{$text}
-						<br>Posledné dáta: <b>{$row->custom_text}<b>
-						<br>Aktuálny čas: <b>{$row->event_ts}</b>
+						Hodnota: <b>{$h($row->out_value)} {$h($row->unit)}</b>
+						<br>{$deviceInfo}
+						<br>Čas: <b>{$h($row->event_ts)}</b>
 					</p>
 					";
 			}

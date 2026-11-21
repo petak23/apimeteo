@@ -33,6 +33,9 @@ class Authenticator implements Security\Authenticator
 
   const NAME = 'audit';
 
+  /** Maximálna doba dočasného zablokovania po zlých heslách [s] */
+  const LOCKOUT_MAX_SECONDS = 900;
+
   public function __construct(
     Model\User_main $pv_user,
     Security\Passwords $passwords,
@@ -114,7 +117,8 @@ class Authenticator implements Security\Authenticator
       $badPwdCount = $userData->bad_pwds_count + 1;
       Logger::log(self::NAME, Logger::ERROR, "[{$ip}] Login: chybne heslo pre {$email}, badPwdCount={$badPwdCount}, '{$ua}'");
 
-      $delay = pow(2, $badPwdCount);
+      // Exponenciálne predlžovanie blokovania, ale max. LOCKOUT_MAX_SECONDS (ochrana pred zablokovaním účtu útočníkom na dni)
+      $delay = min(2 ** min($badPwdCount, 20), self::LOCKOUT_MAX_SECONDS);
       $lockoutTime = (new DateTime())->setTimestamp(time() + $delay);
       $this->badPasswordAction($userData->id, $badPwdCount, $lockoutTime, $ip, $ua);
 
@@ -135,7 +139,7 @@ class Authenticator implements Security\Authenticator
     $user_ident_data =  [
       'email' => $userData->email,
       'prefix' => $userData->prefix,
-      'comm_id' => $this->passwords->hash($userData->email . date('Y-M-D H:m:s')), // na komunikacny token
+      'comm_id' => $this->passwords->hash($userData->email . date('Y-m-d H:i:s')), // na komunikacny token
       'id_user_roles' => $userData->id_user_roles
     ];
     return new Security\SimpleIdentity($userData->id, $role, $user_ident_data);
