@@ -142,6 +142,7 @@ Stav: všetky body okrem `processImages()` sú opravené (zatiaľ necommitnuté)
 
 - **Frontend (vuemeteo):** ukladanie užívateľa (bod 5), zariadenia (bod 12) a grafu (bod 29) prijíma len polia zo zoznamu – ostatné sa ticho ignorujú.
 - **Firmvér:** `comm/update` vyžaduje `x-ra-1: <session_id>:<session_hash>` a session nesmie byť staršia ako 1 deň (bod 2).
+- **Firmvér:** odpoveď `comm/update` posiela v hlavičke `x-ra-1` SHA256 súboru ako **hex reťazec (64 znakov, malé písmená)** namiesto 32 binárnych bajtov – binárna hodnota s `\r`/`\n`/`\0` sa v PHP hlavičke nedala odoslať (~30 % súborov). Firmvér musí hash porovnávať ako hex.
 - **Verejné zariadenie:** `Sensors:measureslast` je bez prihlásenia dostupné len pre senzory zariadenia id 1 (bod 4).
 - **masterPassword:** do logu `pv-conn` sa pred opravou bodu 1 zapisoval masterPassword aj správne hashe – staré logy skontrolovať/zmazať, zvážiť výmenu hesla (vyžaduje úpravu firmvéru).
 - **Export v crone:** služba `exportPlugin` nie je v `config/services.neon` – export sa nevykonáva (bod 17).

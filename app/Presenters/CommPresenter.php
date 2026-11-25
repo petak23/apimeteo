@@ -315,10 +315,10 @@ class CommPresenter extends BasePresenter
 			}
 			$rsp = new Responses\FileResponse($file, 'update.bin', 'application/octet-stream', FALSE);
 
-			// nastavit hlavicku s crc
-			$hash = hex2bin($update->fileHash);
+			// hlavička so SHA256 súboru ako hex reťazec (64 znakov) – binárna hodnota by mohla
+			// obsahovať \r, \n alebo \0, ktoré PHP v hlavičke odmietne
 			$httpResponse = $this->getHttpResponse();
-			$httpResponse->setHeader('x-ra-1', $hash);
+			$httpResponse->setHeader('x-ra-1', strtolower((string) $update->fileHash));
 
 			$logger->write(Logger::INFO, "OK");
 
