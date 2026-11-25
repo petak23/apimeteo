@@ -97,16 +97,20 @@ class CommPresenter extends BasePresenter
 				throw new \Exception("Device with name: >{$json_msg['device_name']}< not found!");
 			} else {
 				$logger->write( Logger::INFO, "Device found ID: {$device["data"]['id']} with device_name: {$device['data']['name']}" );
-				if ($json_msg["appname"] !== $device['data']['app_name']) {
-					$app_name = ($json_msg["appname"] ?? 'unknown') . date(', Y-m-d');
-					$this->pv_devices->updateDevice($device['data']['id'], ['app_name' => $app_name]);
-					$logger->write( Logger::INFO, "Device app_name updated to: {$app_name}" );
-				}
 			}
 
-			$control_hash = hash('sha256', $json_msg["device_name"] . $this->config->getConfig('masterPassword') . $json_msg["login_time"] . $json_msg["appname"]);
-			if( $control_hash !== $json_msg["comm_key"]  ) {
-				throw new \Exception("Not valid sha256 of message! Expected: {$control_hash}, Given: {$json_msg['comm_key']}");
+			$control_hash = hash('sha256', $json_msg["device_name"] . $this->config->getConfig('masterPassword') . ($json_msg["login_time"] ?? '') . ($json_msg["appname"] ?? ''));
+			$comm_key = $json_msg["comm_key"] ?? '';
+			if (!is_string($comm_key) || !hash_equals($control_hash, $comm_key)) {
+				// Očakávaný hash sa nesmie dostať ku klientovi ani do logu
+				throw new \Exception("Not valid sha256 of message!");
+			}
+
+			// app_name aktualizujem až po overení podpisu
+			if (($json_msg["appname"] ?? null) !== $device['data']['app_name']) {
+				$app_name = ($json_msg["appname"] ?? 'unknown') . date(', Y-m-d');
+				$this->pv_devices->updateDevice($device['data']['id'], ['app_name' => $app_name]);
+				$logger->write( Logger::INFO, "Device app_name updated to: {$app_name}" );
 			}
 
 			// zalozit session
@@ -120,7 +124,6 @@ class CommPresenter extends BasePresenter
 			$httpResponse = $this->getHttpResponse();
 			$httpResponse->setCode(Http\IResponse::S400_BadRequest );
 			$this->sendJson(['status' => 400, 'message' => "ERR {$e->getMessage()}"]);
-			$this->terminate();
 		}
 
 		$logger->write( Logger::INFO, "login-OK D:{$device['data']['id']} S:{$sessionId}" );
@@ -210,16 +213,18 @@ class CommPresenter extends BasePresenter
 
 			$control_hash = hash('sha256', $str_message);
 
-			if( $control_hash !== $json_msg["payload_hash"]  ) {
-				$logger->write( Logger::ERROR,  "[CommPresenter:actionDatajson] ERR: Not valid sha256 of message! {$control_hash} != {$json_msg['payload_hash']}" );
-				$logger->write( Logger::ERROR,  "[CommPresenter:actionDatajson] ERR: str_message: {$str_message}" );
-				throw new \Exception("Not valid sha256 of message! {$control_hash} != {$json_msg['payload_hash']}");
+			$payload_hash = $json_msg["payload_hash"] ?? '';
+			if (!is_string($payload_hash) || !hash_equals($control_hash, $payload_hash)) {
+				// Očakávaný hash ani str_message (obsahuje masterPassword) sa nesmú dostať ku klientovi ani do logu
+				$logger->write( Logger::ERROR,  "[CommPresenter:actionDatajson] ERR: Not valid sha256 of message! Given: " . (is_string($payload_hash) ? $payload_hash : gettype($payload_hash)) );
+				$logger->write( Logger::ERROR,  "[CommPresenter:actionDatajson] ERR: data_string: {$data_string}" );
+				throw new \Exception("Not valid sha256 of message!");
 			}
 			//$logger->write( Logger::INFO,  "CommPresenter:str_message: {$str_message}");
 
 			if( strlen($data_string) !== (int)$json_msg["data_length"]  ) {
 				$logger->write( Logger::ERROR,  "[CommPresenter:actionDatajson] ERR: Incorrect data length!: expected: " . strlen($data_string) . ", given: " . $json_msg["data_length"] );
-				$logger->write( Logger::ERROR,  "[CommPresenter:actionDatajson] ERR: str_message: {$str_message}" );
+				$logger->write( Logger::ERROR,  "[CommPresenter:actionDatajson] ERR: data_string: {$data_string}" );
 				throw new \Exception("Incorrect data length!: expected: " . strlen($data_string) . ", given: " . $json_msg["data_length"]);
 			}
 			
@@ -244,7 +249,6 @@ class CommPresenter extends BasePresenter
 			}
 
 			$this->sendJson($out);
-			$this->terminate();
 				
 		} catch (Throwable $e) {
 			if ($e instanceof AbortException) {
@@ -253,15 +257,24 @@ class CommPresenter extends BasePresenter
 			$logger->write( Logger::ERROR,  "[CommPresenter:actionDatajson] ERR: " . get_class($e) . "(".$e->getCode()."): " . $e->getMessage() );
 			
 			$httpResponse = $this->getHttpResponse();
-			$httpResponse->setCode($e->getCode() != 0 ? $e->getCode() : Http\IResponse::S400_BadRequest );
-			$this->sendJson(['status' => $e->getCode() != 0 ? $e->getCode() : 400, 'message' => "[CommPresenter:actionDatajson] ERR {$e->getMessage()}"]);
-			$this->terminate();
+			// Kód výnimky nemusí byť HTTP kód (napr. PDOException má SQLSTATE ako '23000') – použijeme ho len ak je platný 4xx/5xx
+			$code = $e->getCode();
+			$httpCode = (is_int($code) && $code >= 400 && $code <= 599) ? $code : Http\IResponse::S400_BadRequest;
+			$httpResponse->setCode($httpCode);
+			$this->sendJson(['status' => $httpCode, 'message' => "[CommPresenter:actionDatajson] ERR {$e->getMessage()}"]);
 		}
 	}
 
-	private function getUpdateFilename(string $deviceId, string $updateId): string
+	/**
+	 * Cesta k súboru aktualizácie. DevicesPresenter::actionUpdate ukladá súbor do www/data
+	 * pod menom uloženým v updates.filename; starý formát {device_id}_{update_id}.bin je len záloha. */
+	private function getUpdateFilename(\Nette\Database\Table\ActiveRow $update): string
 	{
-		return __DIR__ . "/../../www/data/{$deviceId}_{$updateId}.bin";
+		$dataDir = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'www' . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR;
+		if (!empty($update->filename)) {
+			return $dataDir . basename($update->filename);
+		}
+		return $dataDir . "{$update->device_id}_{$update->id}.bin";
 	}
 
 	public function actionUpdate(int $id)
@@ -277,24 +290,25 @@ class CommPresenter extends BasePresenter
 			$postSize = strlen($httpRequest->getRawBody());
 			$logger->write(Logger::INFO, "update+ id:{$id}");
 
-			// u.id as update_id, u.device_id, u.fileHash, s.id as session_id, s.hash, s.session_key
+			// Overenie hlavičky x-ra-1 = "<session_id>:<session_hash>" (hodnoty z comm/login).
+			// Overuje sa ešte pred hľadaním aktualizácie, aby sa nedalo zisťovať, ktoré id existujú.
+			$hdr = trim((string) $httpRequest->getHeader('x-ra-1'));
+			if (!preg_match('/^(\d+):(\S+)$/', $hdr, $m)) {
+				$logger->write(Logger::ERROR, "Chýba alebo je chybná hlavička x-ra-1");
+				throw new \App\Exceptions\NoSessionException("Auth err 1.");
+			}
+			// vyhodí NoSessionException, ak session neexistuje, nesedí hash alebo vypršala
+			$session = $this->pv_sessions->checkSessionPV((int) $m[1], $m[2]);
+
 			$update = $this->updates->getUpdateById($id);
+			if ($update === null || (int) $update->device_id !== (int) $session->device_id) {
+				// aktualizácia neexistuje alebo patrí inému zariadeniu – pre klienta rovnaká odpoveď
+				$logger->write(Logger::ERROR, "Session #{$session->id} zariadenia D:{$session->device_id} žiada update {$id}, ktorý neexistuje alebo mu nepatrí");
+				throw new \App\Exceptions\NoSessionException("Auth err 2.");
+			}
 			$logger->setContext("U;{$remoteIp};D:{$update->device_id};U:{$update->id}");
 
-			// zkontrolovat security header x-ra-1
-			$hdr = $httpRequest->getHeader('x-ra-1');
-			if (!$hdr || strlen($hdr) == 0) {
-				$logger->write(Logger::ERROR, "Neni header x-ra-1");
-				throw new \Exception("Auth err 1.");
-			}
-			//$sessionIdRemote = $this->decryptDataBlock($hdr, $update['session_key'], $logger);
-			//$sessionIdLocal = "{$update['session_id']}:{$update['hash']}";
-			//if (strcmp($sessionIdRemote, $sessionIdLocal) != 0) {
-			//	$logger->write(Logger::ERROR, "Spatna session remote:{$sessionIdRemote} local:{$sessionIdLocal}");
-			//	throw new \Exception("Auth err 2.");
-			//}
-
-			$file = $this->getUpdateFilename($update->device_id, $update->id);
+			$file = $this->getUpdateFilename($update);
 			if (!file_exists($file)) {
 				$logger->write(Logger::ERROR, "soubor {$file} nenalezen");
 				throw new \Exception("Soubor neexistuje");
@@ -323,7 +337,6 @@ class CommPresenter extends BasePresenter
 			$httpResponse->setContentType('text/plain', 'UTF-8');
 			$response = new Responses\TextResponse("ERR {$e->getMessage()}");
 			$this->sendResponse($response);
-			$this->terminate();
 		} catch (\Exception $e) {
 
 			//TODO: zapsat chybu do tabulky chyb
@@ -335,7 +348,6 @@ class CommPresenter extends BasePresenter
 			$httpResponse->setContentType('text/plain', 'UTF-8');
 			$response = new Responses\TextResponse("ERR {$e->getMessage()}");
 			$this->sendResponse($response);
-			$this->terminate();
 		}
 	}
 }

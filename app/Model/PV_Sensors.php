@@ -183,7 +183,8 @@ class PV_Sensors extends Table
 	 */
 	public function getAndCheckSensorAccess(int $id): array {
 		$sensor = $this->getSensor($id, true);
-		if (!$sensor) {
+		// getSensor() pri nenájdení vracia pole so status 404 (v PHP pravdivé), nie null
+		if (!is_array($sensor) || ($sensor['status'] ?? 0) != 200) {
 			return ["status" => 404, "message" => "Senzor sa nenašiel", 'sensor' => null];
 		} elseif (!$this->user->isLoggedIn()) {
 			return ["status" => 401, "message" => "Pre prístup k tomuto senzoru sa musíte prihlásiť!", 'sensor' => null];
@@ -198,27 +199,34 @@ class PV_Sensors extends Table
 		}
 	}
 
+	/**
+	 * Zmaže senzor so všetkými závislými údajmi (merania, súhrny, notifikácie a grafy, ktoré ho obsahujú).
+	 * Beží v transakcii – pri chybe sa nezmaže nič (vnorené volanie z PV_Devices::deleteDevice beží v jej transakcii). */
 	public function deleteSensor(int $id): void {
-		$this->connection->query('DELETE FROM measures WHERE sensor_id = ?', $id);
-		$this->connection->query('DELETE FROM sumdata WHERE sensor_id = ?', $id);
+		$this->connection->transaction(function () use ($id): void {
+			$this->connection->query('DELETE FROM measures WHERE sensor_id = ?', $id);
+			$this->connection->query('DELETE FROM sumdata WHERE sensor_id = ?', $id);
+			// notifications má cudzí kľúč na sensors – bez zmazania by DELETE senzora zlyhal
+			$this->connection->query('DELETE FROM notifications WHERE id_sensor = ?', $id);
 
-		// Nájde všetky views, ktoré obsahujú daný senzor
-		$viewIds = $this->connection->table('view_detail')
-			->where('FIND_IN_SET(?, sensor_ids)', $id)
-			->select('id_view')
-			->fetchPairs(null, 'id_view');
+			// Nájde všetky views, ktoré obsahujú daný senzor
+			$viewIds = $this->connection->table('view_detail')
+				->where('FIND_IN_SET(?, sensor_ids)', $id)
+				->select('id_view')
+				->fetchPairs(null, 'id_view');
 
-		if ($viewIds) {
-			// Najprv detaily
-			$this->connection->table('view_detail')
-					->where('id_view', $viewIds)
-					->delete();
+			if ($viewIds) {
+				// Najprv detaily
+				$this->connection->table('view_detail')
+						->where('id_view', $viewIds)
+						->delete();
 
-			// Potom samotné views
-			$this->connection->table('views')
-					->where('id', $viewIds)
-					->delete();
-		}
-		$this->connection->query('DELETE FROM sensors WHERE id = ?', $id);
+				// Potom samotné views
+				$this->connection->table('views')
+						->where('id', $viewIds)
+						->delete();
+			}
+			$this->connection->query('DELETE FROM sensors WHERE id = ?', $id);
+		});
 	}
 }

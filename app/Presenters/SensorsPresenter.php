@@ -44,7 +44,9 @@ class SensorsPresenter extends BasePresenter
 	public function actionSensors(int $id): void
 	{
 		$d = $this->devices->getDevice($id, true, true);
-		//dumpe($d);
+		if ($this->devices->isFound($d)) {
+			$this->requireOwner((int) $d['data']['user_id'], "zariadeniu #{$id}");
+		}
 		$this->sendJson($d);
 	}
 
@@ -54,13 +56,28 @@ class SensorsPresenter extends BasePresenter
 		$this->sendJson($sensor);
 	}
 
+	/** Posledné merania senzora – len pre vlastníka */
 	public function actionMeasures(int $id): void
 	{
+		$access = $this->sensors->getAndCheckSensorAccess($id);
+		if ($access['status'] != 200) {
+			$this->sendJson($access);
+		}
 		$this->sendJson($this->measures->getMeasures($id));
 	}
 
+	/**
+	 * Posledné meranie senzora – pre vlastníka; senzory verejného zariadenia
+	 * (PV_Devices::PUBLIC_DEVICE_ID, rovnako ako Devices:deviceone) aj bez prihlásenia. */
 	public function actionMeasureslast(int $id): void
 	{
+		$sensor = $this->sensors->getSensor($id);
+		if ($sensor === null || $sensor->device_id != Model\PV_Devices::PUBLIC_DEVICE_ID) {
+			$access = $this->sensors->getAndCheckSensorAccess($id);
+			if ($access['status'] != 200) {
+				$this->sendJson($access);
+			}
+		}
 		$this->sendJson($this->measures->getLastMeasure($id));
 	}
 
@@ -112,7 +129,6 @@ class SensorsPresenter extends BasePresenter
 		$sensor_data = $this->sensors->getAndCheckSensorAccess($id);
 		if ($sensor_data['status'] != 200) {
 			$this->sendJson($sensor_data);
-			return;
 		}
 		$sensor = $sensor_data['sensor'];
 
@@ -233,54 +249,11 @@ class SensorsPresenter extends BasePresenter
 
 
 
+	/**
+	 * Úprava/vytvorenie zariadenia – ponechané kvôli spätnej kompatibilite URL,
+	 * logika je len v DevicesPresenter::actionEdit (telo požiadavky ostáva dostupné aj po forward). */
 	public function actionEdit(int $id) : void {
-		
-		$_post = json_decode(file_get_contents("php://input"), true);
-		
-		if ($_post == null) {
-			$out = ["status" => 404, "message" => "Nekorektné alebo chýbajúce data z formuláru"];
-		} else {
-			$values = $_post;
-			$values['name'] = $this->user->getIdentity()->prefix.":".$_post['name'];
-			$values['user_id'] = $this->user->id;
-			$values['passphrase'] = $this->config->encrypt( $_post['passphrase'], $_post['name'] );
-			//dumpe($values, $_post, $id);
-			if( $id ) {
-				// editace
-				$device = $this->devices->getDevice( $id );
-				//dumpe($device);
-				if (!$device) {
-					$out = ["status" => 404, "message" => "Zariadenie sa nenašlo"];
-				} else if( $this->user->id != $device->attrs->user_id ) {
-					Services\Logger::log( 'audit', Services\Logger::ERROR , 
-						sprintf("Užívateľ #%s (%s) zkúsil editovať zariadenie patriace užívateľovi #%s", $this->user->id, $this->user->getIdentity()->email, $device->user_id));
-					$this->user->logout(true);
-					$out = ["status" => 500, "message" => "K tomuto zariadeniu nemáte oprávnený prístup!"];
-				} else {
-					
-					$up = $device->attrs->update( $values );
-					//$up = $this->devices->getDeviceSimple($id)->update( $values );
-					$out = ["status" => 200, "message" => "Údaje zariadenia aktualizované."];
-					//dumpe($out);
-				}
-			} else { // zalozeni
-				try {
-					$new_device = $this->devices->createDevice( $values , true );
-					$out = ["status" => 200, "message" => "Zariadenie bolo vytvorené.", "device" => $new_device];
-				} catch (Database\UniqueConstraintViolationException  $e) {
-					$out = ["status" => 500, 
-									"message" => "Chyba pri vytváraní zariadenia: 
-															 s názvom '".$values["name"]."' už existuje. Prosím, zvoľte iný názov."
-								 ];
-				} catch (\Exception $e) {
-					$out = ["status" => 500, 
-									"message" => "Chyba pri vytváraní zariadenia: " . $e->getMessage()
-								];
-				}
-			}
-		}
-		
-		$this->sendJson($out);
+		$this->forward('Devices:edit', ['id' => $id]);
 	}
 
 	public function actionSensoredit(int $id) : void {

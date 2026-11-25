@@ -118,15 +118,29 @@ class MsgProcessor
 			}
 			$dataSession = $sessionDevice->hash;
 			$logger->write(Logger::INFO,  "data: ch:{$sensor->chanel_id} s:{$sensor->id} '{$data}' I({$prevVal})-> {$value_out} @ -{$messageTime} s");*/
+
+			// Kým nie je spracovanie impulzných senzorov hotové, dáta sa neukladajú (inak by sa uložil null)
+			$logger->write(Logger::WARNING, "MsgProcessor:processDataPV => sensor {$sensor->id} class {$sensor->id_sensor_classes} nie je podporovaný, hodnota '{$value}' preskočená");
+			return;
 		}
+
+		if ($value_out === false) {
+			$logger->write(Logger::WARNING, "MsgProcessor:processDataPV => sensor {$sensor->id}: neplatná hodnota '{$value}', preskočená");
+			return;
+		}
+
+		$messageDt = DateTime::createFromFormat('d.m.Y H:i:s', $messageTime);
+		if ($messageDt === false) {
+			$logger->write(Logger::WARNING, "MsgProcessor:processDataPV => sensor {$sensor->id}: neplatný čas merania '{$messageTime}', hodnota preskočená");
+			return;
+		}
+		$messageTime = $messageDt;
 
 		$sVal = $value_out;
 		if ($sensor->preprocess_data == 1) {
 			// prepočítavať data!
 			$value_out *= $sensor->preprocess_factor;
 		}
-		
-		$messageTime = DateTime::createFromFormat('d.m.Y H:i:s', $messageTime);
 
 		$this->pv_measures->save(0, [
 			'sensor_id' => $sensor->id,

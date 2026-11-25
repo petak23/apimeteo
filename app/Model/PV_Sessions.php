@@ -58,7 +58,7 @@ class PV_Sessions extends Table
 			throw new NoSessionException("Session {$sessionId} not found.");
 		}
 
-		if (strcmp($session->hash, $sessionHash) != 0) {
+		if (!hash_equals((string) $session->hash, $sessionHash)) {
 			throw new NoSessionException("Bad hash");
 		}
 
@@ -83,7 +83,7 @@ class PV_Sessions extends Table
 			throw new NoSessionException("Session {$sessionId} not found.");
 		}
 
-		if (strcmp($session->hash, $sessionHash) != 0) {
+		if (!hash_equals((string) $session->hash, $sessionHash)) {
 			throw new NoSessionException("Bad hash");
 		}
 

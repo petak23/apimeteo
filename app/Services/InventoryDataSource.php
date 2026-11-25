@@ -86,7 +86,7 @@ class InventoryDataSource
 
 		$result = $this->database->query('
 						select * from views
-						where user_id = ?
+						where id_user_main = ?
 						order by token asc, vorder desc
 				', $userId);
 
@@ -116,21 +116,21 @@ class InventoryDataSource
 		// a k nim nacteme polozky
 
 		$result = $this->database->query('
-						select vd.* , v.user_id, vs.short_desc as view_source_desc
+						select vd.* , v.id_user_main as user_id, vs.short_desc as view_source_desc
 						from view_detail vd
 						left outer join views v
-						on vd.view_id = v.id
+						on vd.id_view = v.id
 						left outer join view_source vs
-						on vd.view_source_id = vs.id
-						where v.user_id = ?
-						order by view_id asc, vorder asc
+						on vd.id_view_source = vs.id
+						where v.id_user_main = ?
+						order by id_view asc, vorder asc
 				', $userId);
 
 		foreach ($result as $row) {
 			$vi = new ViewItem();
 			$vi->vorder = $row->vorder;
 			$vi->axisY = $row->y_axis;
-			$vi->source = $row->view_source_id;
+			$vi->source = $row->id_view_source;
 			$vi->sourceDesc = $row->view_source_desc;
 			$vi->setColor(1, $row->color_1);
 			$vi->setColor(2, $row->color_2);
@@ -139,7 +139,7 @@ class InventoryDataSource
 			$sids = explode(',', $row->sensor_ids);
 			$vi->sensorIds = $sids;
 
-			$this->views[$row->view_id]->items[] = $vi;
+			$this->views[$row->id_view]->items[] = $vi;
 		}
 	}
 
@@ -206,10 +206,10 @@ class InventoryDataSource
 		return $this->database->fetch('
 						select 
 						vi.*,
-						v.user_id
+						v.id_user_main as user_id
 						from view_detail vi
 						left outer join views v
-						on vi.view_id = v.id
+						on vi.id_view = v.id
 						where vi.id=?
 				', $viId);
 	}
@@ -220,7 +220,7 @@ class InventoryDataSource
 			'vorder' => $values['vorder'],
 			'sensor_ids' => $values['sensor_ids'],
 			'y_axis' => $values['y_axis'],
-			'view_source_id' => $values['view_source_id'],
+			'id_view_source' => $values['id_view_source'] ?? $values['view_source_id'],
 			'color_1' => $values['color_1'],
 			'color_2' => $values['color_2']
 		], 'WHERE id = ?', $id);
@@ -238,7 +238,7 @@ class InventoryDataSource
 	{
 		$this->database->query('
 						DELETE from view_detail  
-						WHERE view_id = ?
+						WHERE id_view = ?
 				', $id);
 
 		$this->database->query('
@@ -251,11 +251,11 @@ class InventoryDataSource
 	{
 		$this->database->query('
 						delete from view_detail 
-						where view_id in ( select id from views where user_id = ? )
+						where id_view in ( select id from views where id_user_main = ? )
 				', $id);
 
 		$this->database->query('
-						delete from views where user_id = ? 
+						delete from views where id_user_main = ? 
 				', $id);
 	}
 

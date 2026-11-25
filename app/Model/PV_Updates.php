@@ -77,9 +77,11 @@ class PV_Updates extends Table
 		
 		if ($_t == null) return "Aktualizácia s id: ".$updateId." pre zariadenie ".$deviceId." sa nenašla.";
 
-		if (file_exists($datadir . DIRECTORY_SEPARATOR . $_t->filename))
-			unlink($datadir.DIRECTORY_SEPARATOR.$_t->filename);
-		else return "Súbor: " .$datadir.DIRECTORY_SEPARATOR.$_t->filename . " sa nenašiel";
+		// Chýbajúci súbor nebráni zmazaniu záznamu (inak by v DB ostal záznam, ktorý sa nedá zmazať)
+		$file = $datadir . DIRECTORY_SEPARATOR . basename((string) $_t->filename);
+		if ($_t->filename && is_file($file) && !unlink($file)) {
+			return "Súbor: " . $file . " sa nepodarilo zmazať";
+		}
 		return $_t->delete() == 1 ? "OK" : "Chyba v DB!";
 	}
 

@@ -45,7 +45,6 @@ class UsersPresenter extends BasePresenter
 				'token' => $token,
 				'permission' => $permission,
 			]);
-		return;
 	}
 
 	/**
@@ -83,9 +82,10 @@ class UsersPresenter extends BasePresenter
 	public function actionLogIn(): void
 	{
 		$_post = json_decode(file_get_contents("php://input"), true); // @help 1.)
+		$_post = is_array($_post) ? $_post + ['email' => '', 'password' => ''] : ['email' => '', 'password' => ''];
 		
 		try {
-			if (!Validators::isEmail($_post['email'])) { // Kontrola, či bol zadaný email v správnom tvare
+			if (!is_string($_post['email']) || !Validators::isEmail($_post['email'])) { // Kontrola, či bol zadaný email v správnom tvare
 				throw new Nette\InvalidArgumentException("Zadajte email v správnom tvarey.");
 			}
 			if (!Validators::is($_post['password'], "string:6..")) { // Kontrola dĺžky hesla
@@ -96,6 +96,8 @@ class UsersPresenter extends BasePresenter
 			
 			$this->actionUser();
 
+		} catch (\App\Exceptions\UserNotEnrolledException $e) {
+			$this->_sendUserJson(403, 'Registrácia ešte nebola dokončená. Zadajte, prosím, kód z e-mailu.');
 		} catch (Nette\Security\AuthenticationException $e) {
 			$this->_sendUserJson(500, 'Uživateľské meno alebo heslo je nesprávne!!!');
 		} catch (Nette\InvalidArgumentException $e) {
@@ -110,19 +112,50 @@ class UsersPresenter extends BasePresenter
 		$this->_sendUserJson(200, "Užívateľ bol odhlásený.");	
 	}
 
+	/** Polia, ktoré si môže meniť každý užívateľ vo vlastnom profile */
+	private const SAVE_FIELDS_USER = ['email', 'monitoring_token', 'id_lang'];
+
+	/** Polia, ktoré môže navyše meniť len administrátor */
+	private const SAVE_FIELDS_ADMIN = [
+		'username', 'prefix', 'id_user_roles', 'id_user_state',
+		'measures_retention', 'sumdata_retention', 'blob_retention',
+	];
+
+	/**
+	 * Uloží údaje užívateľa.
+	 * Bežný užívateľ môže meniť len svoj profil a len polia SAVE_FIELDS_USER,
+	 * administrátor ľubovoľného užívateľa aj polia SAVE_FIELDS_ADMIN.
+	 * Heslo, prihlasovacie a registračné údaje sa tu nemenia nikdy.
+	 */
 	public function actionSave(int $id): void
 	{
-		$_post = json_decode(file_get_contents("php://input"), true); // @help 1.)
-		try {
-			if (!Validators::isEmail($_post['email'])) { // Kontrola, či bol zadaný email v správnom tvare
-				throw new Nette\InvalidArgumentException;
-			}
+		if (!$this->user->isLoggedIn()) {
+			$this->_sendUserJson(401, 'Užívateľ nie je prihlásený!');
+		}
 
-			$this->user_main->save($id, $_post);
-			$this->actionUser($id);
-		} catch (Nette\InvalidArgumentException $e) {
+		$isAdmin = $this->user->getIdentity()->id_user_roles > 3;
+		if (!$isAdmin && $this->user->getId() != $id) {
+			$this->_sendUserJson(403, 'Nemáte dostatočné práva na zmenu údajov iného užívateľa!');
+		}
+
+		if ($this->user_main->getUser($id) === null) {
+			$this->_sendUserJson(404, "Užívateľ s id: {$id} sa nenašiel!");
+		}
+
+		$_post = json_decode(file_get_contents("php://input"), true); // @help 1.)
+		if (!is_array($_post)) {
+			$this->_sendUserJson(400, 'Nekorektné alebo chýbajúce data z formuláru');
+		}
+
+		$allowed = $isAdmin ? [...self::SAVE_FIELDS_USER, ...self::SAVE_FIELDS_ADMIN] : self::SAVE_FIELDS_USER;
+		$values = array_intersect_key($_post, array_flip($allowed));
+
+		if (!isset($values['email']) || !is_string($values['email']) || !Validators::isEmail($values['email'])) {
 			$this->_sendUserJson(500, 'Zadajte email v správnom tvare!!!');
 		}
+
+		$this->user_main->save($id, $values);
+		$this->actionUser($id);
 	}
 
 	/** 
@@ -144,6 +177,9 @@ class UsersPresenter extends BasePresenter
 		}
 		
 		$_post = json_decode(file_get_contents("php://input"), true); // @help 1.)
+		if (!is_array($_post) || !is_string($_post['old_password'] ?? null) || !is_string($_post['new_password'] ?? null)) {
+			$this->_sendUserJson(400, 'Nekorektné alebo chýbajúce data z formuláru');
+		}
 		
 		try {
 			$this->user_main->changePassword($id, $_post['old_password'], $_post['new_password']);

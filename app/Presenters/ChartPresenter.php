@@ -943,13 +943,13 @@ final class ChartPresenter extends BasePresenter
 	 * vrati pole [12][31] pro data jednotlivych dni; v kazde polozce bude klasifikace daneho pole
 	 *  1 nejvyssi, 4 nejnizsi
 	 */
-	private function loadCoverageSeries(Model\ViewItem $sensor, int $year)
+	private function loadCoverageSeries(array $sensor, int $year)
 	{
 		$rc = [];
 
 		$ct = 0;
 
-		$data = $this->datasource->getSensorCoverageData($sensor->id, $year);
+		$data = $this->datasource->getSensorCoverageData((int) $sensor['id'], $year);
 
 		foreach ($data as $row) {
 			$dts = DateTime::from($row->rec_date);
@@ -958,7 +958,7 @@ final class ChartPresenter extends BasePresenter
 
 			$out = 0;
 
-			if ($sensor->id_sensor_classes == 1) {
+			if ($sensor['id_sensor_classes'] == 1) {
 				// Pre teplotný senzor máme priemer!
 				// 1 = najvyššia kvalita, 2 = ešte mám priemer, 3 = nejaké dáta, 4 = minimum dát
 				if ($row['ct_val'] > 21 && $row['avg_val'] !== null) {
@@ -968,7 +968,7 @@ final class ChartPresenter extends BasePresenter
 				} else {
 					$out = ($row['ct_val'] > 11) ? 3 : 4;
 				} 
-			} else if ($sensor->id_sensor_classes == 3) {
+			} else if ($sensor['id_sensor_classes'] == 3) {
 				// Pre impulzný senzor nemáme priemer!
 				// 1 = najvyššia kvalita, 2 = ešte mám priemer, 4 = minimum dát
 				$out = ($row['ct_val'] > 22) ? 1 : (($row['ct_val'] > 10) ? 2 : 4);
@@ -988,7 +988,7 @@ final class ChartPresenter extends BasePresenter
 	private const COVERAGE_COL_SIZE = 330;     // MARGIN_H + 31*PIXEL
 	private const COVERAGE_ROW_SIZE = 160;     // MARGIN_V + 12*PIXEL
 
-	private function drawCoverageSeries(int $col, int $row, array $serie, int $year, Model\ViewItem $sensor, array $colors)
+	private function drawCoverageSeries(int $col, int $row, array $serie, int $year, array $sensor, array $colors)
 	{
 		//D/Logger::log( 'webapp', Logger::DEBUG ,  "Coverage: renderCoverageSeries c={$col} r={$row} sensor={$sensor->id}" ); 
 
@@ -999,7 +999,7 @@ final class ChartPresenter extends BasePresenter
 
 		$x = $x + 60;
 		$y = $y - 1;
-		$text = substr($sensor->desc, 0, 31);
+		$text = substr((string) ($sensor['desc'] ?? ''), 0, 31);
 		$this->image->ttfText(10, 0, $x, $y,  ImageColor::rgb(0, 0, 0), $this->fontName, $text);
 
 		$days = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
@@ -1062,18 +1062,19 @@ final class ChartPresenter extends BasePresenter
 	{
 		$view = $this->datasource->getView($id, $token);
 
-		// zjistime historii, kterou mame vykreslovat
-		$yearFrom = 2999;
+		// zistíme históriu, ktorú máme vykresľovať (od prvých súhrnných dát senzora)
+		$yearNow = (int) (new DateTime('now'))->format('Y');
+		$yearFrom = $yearNow;
 		foreach ($view->items as $item) {
-			$dt = DateTime::from($item->sensors[0]->first_login);
-			Logger::log('webapp', Logger::DEBUG,  "Coverage: sensor={$item->sensors[0]->id} from={$dt}");
-			$y = $dt->format('Y');
-			if ($y < $yearFrom) {
-				$yearFrom = $y;
+			$dt = $this->datasource->getSensorFirstDataDate((int) $item->sensors[0]['id']);
+			if ($dt === null) {
+				continue;
 			}
+			Logger::log('webapp', Logger::DEBUG,  "Coverage: sensor={$item->sensors[0]['id']} from={$dt}");
+			$yearFrom = min($yearFrom, (int) $dt->format('Y'));
 		}
 
-		$years = (new DateTime('now'))->format('Y') - $yearFrom + 1;
+		$years = $yearNow - $yearFrom + 1;
 
 		$columns = count($view->items);
 		Logger::log('webapp', Logger::DEBUG,  "Coverage: {$id} cols={$columns} {$years} years from {$yearFrom}");
@@ -1527,7 +1528,6 @@ final class ChartPresenter extends BasePresenter
 		$sensor_data = $this->sensors->getAndCheckSensorAccess($id);
 		if ($sensor_data['status'] != 200) {
 			$this->sendJson($sensor_data);
-			return;
 		}
 		$sensor = $sensor_data['sensor'];
 
@@ -1731,7 +1731,6 @@ final class ChartPresenter extends BasePresenter
 		$sensor_data = $this->sensors->getAndCheckSensorAccess($id);
 		if ($sensor_data['status'] != 200) {
 			$this->sendJson($sensor_data);
-			return;
 		}
 		$sensor = $sensor_data['sensor'];
 

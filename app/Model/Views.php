@@ -21,14 +21,19 @@ class Views extends Table
 {
 	protected string $tableName = 'views';
 
-	public Database\Table\Selection $view_detail;
-
 	/**
 	 * @param Database\Explorer $db */
 	public function __construct(Database\Explorer $db)
 	{
 		parent::__construct($db);
-		$this->view_detail = $db->table("view_detail");
+	}
+
+	/**
+	 * Vždy nová Selection nad tabuľkou view_detail.
+	 * Selection sa pri where() mení, preto sa nesmie ukladať do vlastnosti a opakovane používať. */
+	private function viewDetail(): Database\Table\Selection
+	{
+		return $this->connection->table("view_detail");
 	}
 
 	//public $views;
@@ -56,7 +61,7 @@ class Views extends Table
 		}
 
 		// a k nim nacteme polozky
-		$result = $this->view_detail
+		$result = $this->viewDetail()
 			->where("view.id_user_main", $userId)
 			->order("id_view ASC, vorder ASC");
 
@@ -112,7 +117,7 @@ class Views extends Table
 	{
 		$views = $this->findBy(["id_user_main" => $id]);
 
-		$this->view_detail->where("view_id", $views->select("id"));
+		$this->viewDetail()->where("id_view", $this->findBy(["id_user_main" => $id])->select("id"))->delete();
 		$views->delete();
 	}
 }
