@@ -245,7 +245,7 @@ class CommPresenter extends BasePresenter
 
 			if ($_oa = $this->updates->getActiveOtaUpdate($sessionDevice->device_id, true)) {
 				$logger->write( Logger::INFO,  "[CommPresenter:actionDatajson] OTA update available for device_id: {$sessionDevice->device_id}, update_id: {$_oa['id']}, filename: {$_oa['filename']}" );
-				$out['ota_update'] = $_oa;
+				$out['ota_update'] = $_oa['id'];
 			}
 
 			$this->sendJson($out);
