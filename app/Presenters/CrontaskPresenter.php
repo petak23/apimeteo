@@ -59,7 +59,8 @@ final class CrontaskPresenter extends BasePresenter
 
 	private Services\MailService $mailService;
 
-	public $config;
+	// 28.11.2026 (todo_2026-11-28.md, bod 14): odstránená vlastnosť $config (prekrývala BasePresenter::$config typu ApiConfig)
+	// a nepoužívaný parameter Services\Config v konštruktore
 
 	/** @var Model\PV_Sensors @inject */
 	public $sensors;
@@ -76,16 +77,13 @@ final class CrontaskPresenter extends BasePresenter
 	/**
 	 * @param Services\CrontaskDataSource $datasource
 	 * @param Services\MailService $mailsv
-	 * @param Services\Config $cfg
 	 */
 	public function __construct(
 		Services\CrontaskDataSource $datasource,
-		Services\MailService $mailsv,
-		Services\Config $cfg
+		Services\MailService $mailsv
 	) {
 		$this->datasource = $datasource;
 		$this->mailService = $mailsv;
-		$this->config = $cfg;
 	}
 
 	/**

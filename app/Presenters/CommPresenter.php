@@ -250,10 +250,10 @@ class CommPresenter extends BasePresenter
 
 			$this->sendJson($out);
 				
+		} catch (AbortException $e) {
+			// 28.11.2026 (todo_2026-11-28.md, bod 14): samostatný catch namiesto `instanceof` v catch (Throwable) – pravidlo nette.rethrowException
+			throw $e;
 		} catch (Throwable $e) {
-			if ($e instanceof AbortException) {
-					throw $e;
-			}
 			$logger->write( Logger::ERROR,  "[CommPresenter:actionDatajson] ERR: " . get_class($e) . "(".$e->getCode()."): " . $e->getMessage() );
 			
 			$httpResponse = $this->getHttpResponse();

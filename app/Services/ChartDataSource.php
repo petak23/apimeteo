@@ -16,7 +16,7 @@ use \App\Model\ViewItem;
 use \App\Services\Logger;
 use DateInterval;
 
-use function intval, strlen ;
+use function intval;
 
 class ChartDataSource 
 {
@@ -71,23 +71,18 @@ class ChartDataSource
 		$startTs = "{$year}-01-01";
 		$endTs = ($year+$years) . '-01-01';  // 
 
-		$sensorList = "";
-		foreach( $sensors as $sensor ) {
-			if( strlen($sensorList)>0 ) {
-				$sensorList .= ",";
-			}
-			$sensorList .= intval($sensor['id']);
-		}
+		// 28.11.2026 (todo_2026-11-28.md, bod 5): zoznam ID sa už nespája do SQL reťazca, ide ako parameter `IN (?)`
+		$sensorIds = array_map(fn($sensor) => (int) $sensor['id'], $sensors);
 
 		return $this->database->query( "
 			SELECT sensor_id, rec_date, rec_hour, min_val, max_val, avg_val, ct_val
 			from sumdata
 			where rec_date >= ?
 			and rec_date < ?
-			and sensor_id in ( $sensorList )
+			and sensor_id IN (?)
 			and sum_type = 2
 			order by rec_date asc, sensor_id asc
-		", $startTs , $endTs );
+		", $startTs , $endTs, $sensorIds );
 	}
 
 
@@ -141,23 +136,18 @@ class ChartDataSource
 
 		$rc = new SensorDataSeries( $sensors[0] );
 
-		$sensorList = "";
-		foreach( $sensors as $sensor ) {
-			if( strlen($sensorList)>0 ) {
-				$sensorList .= ",";
-			}
-			$sensorList .= intval($sensor['id']);
-		}
+		// 28.11.2026 (todo_2026-11-28.md, bod 5): zoznam ID sa už nespája do SQL reťazca, ide ako parameter `IN (?)`
+		$sensorIds = array_map(fn($sensor) => (int) $sensor['id'], $sensors);
 
 		$result = $this->database->query( "
 			SELECT sensor_id, rec_date, rec_hour, min_val, min_time, max_val, max_time, avg_val
 			from sumdata
 			where rec_date >= ?
 			and rec_date < ?
-			and sensor_id in ( $sensorList )
+			and sensor_id IN (?)
 			and sum_type = 1
 			order by rec_date asc, rec_hour asc, sensor_id asc
-		", $dateTimeFrom , $dateTimeTo );
+		", $dateTimeFrom , $dateTimeTo, $sensorIds );
 
 		// poznamka - casy TIME se vraceji jako PHP DateInterval
 
@@ -236,13 +226,8 @@ class ChartDataSource
 
 		$rc = new SensorDataSeries( $sensors[0] );
 
-		$sensorList = "";
-		foreach( $sensors as $sensor ) {
-			if( strlen($sensorList)>0 ) {
-				$sensorList .= ",";
-			}
-			$sensorList .= intval($sensor['id']);
-		}
+		// 28.11.2026 (todo_2026-11-28.md, bod 5): zoznam ID sa už nespája do SQL reťazca, ide ako parameter `IN (?)`
+		$sensorIds = array_map(fn($sensor) => (int) $sensor['id'], $sensors);
 
 		$sum_type = 2;
 		if( $mode==5 || $mode==7 ) {
@@ -255,10 +240,10 @@ class ChartDataSource
 			from sumdata
 			where rec_date >= ?
 			and rec_date < ?
-			and sensor_id in ( $sensorList )
+			and sensor_id IN (?)
 			and sum_type = ?
 			order by rec_date asc, rec_hour asc
-		", $dateTimeFrom , $dateTimeTo , $sum_type );
+		", $dateTimeFrom , $dateTimeTo , $sensorIds, $sum_type );
 
 		// Debugger::log( "loading  $sensorId, $dateTimeFrom, $intervalLenDays, $mode " );
 
@@ -363,23 +348,18 @@ class ChartDataSource
 
 		$rc = new SensorDataSeries( $sensors[0] );
 
-		$sensorList = "";
-		foreach( $sensors as $sensor ) {
-			if( strlen($sensorList)>0 ) {
-				$sensorList .= ",";
-			}
-			$sensorList .= intval($sensor['id']);
-		}
+		// 28.11.2026 (todo_2026-11-28.md, bod 5): zoznam ID sa už nespája do SQL reťazca, ide ako parameter `IN (?)`
+		$sensorIds = array_map(fn($sensor) => (int) $sensor['id'], $sensors);
 
 		$result = $this->database->query("
 			SELECT sensor_id, rec_date, WEEK(rec_date,3) as week, rec_hour, min_val, min_time, max_val, max_time, avg_val, sum_val
 			from sumdata
 			where rec_date >= ?
 			and rec_date < ?
-			and sensor_id in ( $sensorList )
+			and sensor_id IN (?)
 			and sum_type = 2
 			order by rec_date asc, rec_hour asc
-		", $dateTimeFrom , $dateTimeTo  );
+		", $dateTimeFrom , $dateTimeTo, $sensorIds );
 
 		// Debugger::log( "loading  $sensorId, $dateTimeFrom, $intervalLenDays, $mode " );
 
@@ -443,7 +423,8 @@ class ChartDataSource
 		', $id, $token );
 
 		if( $viewMeta == NULL ) {
-			throw new \Exception( "View {$id} not found or invalid token {$token}.");
+			// 28.11.2026 (todo_2026-11-28.md, bod 3): token sa nevypisuje do textu výnimky (dostal by sa do logu)
+			throw new \Exception( "View {$id} not found or invalid token.");
 		}
 
 		$view = new View( $viewMeta->name, $viewMeta->vdesc, $viewMeta->allow_compare, $viewMeta->app_name, $viewMeta->render );

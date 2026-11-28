@@ -32,7 +32,8 @@ final class MonitorPresenter extends BasePresenter
     if ($userData == null) {
       $this->error('Užívateľ s daným id nebol nájdený...');
     }
-    if (!$token || ($userData['monitoring_token'] !== $token)) {
+    // 28.11.2026 (todo_2026-11-28.md, bod 4): porovnanie tokenu cez hash_equals() (ochrana proti timing útoku)
+    if (!$token || !is_string($userData['monitoring_token'] ?? null) || !hash_equals($userData['monitoring_token'], $token)) {
       $this->error('Token nesúhlasí.');
     }
     $this->template->devices = $this->devices->getDevicesUser((int)$id);

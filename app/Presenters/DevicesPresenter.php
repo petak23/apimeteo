@@ -39,11 +39,11 @@ class DevicesPresenter extends BasePresenter
 	/** @var Model\PV_Updates @inject */
 	public $updates;
 
-	/** @var Services\Config */
-	public $config;
+	// 28.11.2026 (todo_2026-11-28.md, bod 14): vlastná vlastnosť namiesto prekrytia BasePresenter::$config (ApiConfig, @inject)
+	private Services\Config $appConfig;
 
 	public function __construct(Services\Config $config) {
-		$this->config = $config;
+		$this->appConfig = $config;
 	}
 
 	public function actionDefault(): void
@@ -64,9 +64,9 @@ class DevicesPresenter extends BasePresenter
 				// názov je "<prefix>:<meno>"; ak prefix chýba, berie sa celý názov
 				$arr = Strings::split($dd['name'], '~:~', limit: 2);
 				$name_no_prefix = $arr[1] ?? $dd['name'];
-				$pp = $this->config->decrypt($dd['passphrase'], $name_no_prefix);
+				$pp = $this->appConfig->decrypt($dd['passphrase'], $name_no_prefix);
 				if (!strlen($pp)) {
-					$pp = $this->config->decrypt($dd['passphrase'], $dd['name']);
+					$pp = $this->appConfig->decrypt($dd['passphrase'], $dd['name']);
 					if (!strlen($pp)) {
 						$device = [
 							'status' => 500,
@@ -171,7 +171,7 @@ class DevicesPresenter extends BasePresenter
 
 		$passphrase = isset($_post['passphrase']) && is_string($_post['passphrase']) ? $_post['passphrase'] : '';
 		if ($passphrase !== '') {
-			$values['passphrase'] = $this->config->encrypt($passphrase, $name);
+			$values['passphrase'] = $this->appConfig->encrypt($passphrase, $name);
 		} else {
 			unset($values['passphrase']);
 		}

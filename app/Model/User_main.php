@@ -87,7 +87,15 @@ class User_main extends Table
 						$_user[$v['field']] = $o->{$v['field']};
 					}
 				}
-				unset($_user['phash']);
+				// 28.11.2026 (todo_2026-11-28.md, bod 1): okrem hashu hesla sa nevracajú ani tokeny
+				// (reset hesla, registračný kód, komunikačný token comm_id)
+				unset($_user['phash'],
+					$_user['new_password_key'],
+					$_user['new_password_requested'],
+					$_user['self_enroll_code'],
+					$_user['self_enroll_error_count'],
+					$_user['comm_id'],
+				);
 				$_tmp[$o->id] = $_user;
 			}
 			$out = $_tmp;
@@ -132,7 +140,8 @@ class User_main extends Table
 
 	/**
 	 * Nájdenie info o jednom užívateľovy na základe nejakého pravidla
-	 * @param string|string[] $by
+	 * 28.11.2026 (todo_2026-11-28.md, bod 14): PHPDoc opravený – pole podmienok má hodnoty ľubovoľného typu (napr. 'id_user_state' => 1)
+	 * @param string|array<string, mixed> $by
 	 * @param bool $return_as_array
 	 * @return Database\Table\ActiveRow|array|null */
 	public function getUserBy($by, bool $return_as_array = false): Database\Table\ActiveRow|array|null

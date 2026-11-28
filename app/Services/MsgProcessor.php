@@ -255,7 +255,8 @@ class MsgProcessor
 		// payload send timestamp
 		$sendTime = (ord($msgTotal[0]) << 16) | (ord($msgTotal[1]) << 8) | ord($msgTotal[2]);
 		$logger->write(Logger::DEBUG, "uptime:{$sendTime}");
-		$this->pv_devices->setUptime($sessionDevice->device_id, $sendTime);
+		// 28.11.2026 (todo_2026-11-28.md, bod 14): SessionDevice má vlastnosť deviceId (device_id neexistuje)
+		$this->pv_devices->setUptime($sessionDevice->deviceId, $sendTime);
 
 		// telemetry payload header
 		$j = 3;

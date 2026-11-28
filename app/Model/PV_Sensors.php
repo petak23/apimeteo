@@ -31,10 +31,6 @@ class PV_Sensors extends Table
 	public function __construct(Database\Explorer $db, User $user)
 	{
 		$this->connection = $db;
-		if ($this->tableName === NULL) {
-			$class = get_class($this);
-			throw new Nette\InvalidStateException("Názov tabuľky musí byť definovaný v $class::\$tableName.");
-		}
 		$this->user = $user;
 	}
 
@@ -147,7 +143,7 @@ class PV_Sensors extends Table
 			$outvalues['warn_min_text'] = $values['warn_min_text'];
 		}
 
-		$this->database->query('UPDATE sensors SET ', $outvalues, ' WHERE id = ?', $id);
+		$this->find($id)->update($outvalues);
 	}
 
 	/**

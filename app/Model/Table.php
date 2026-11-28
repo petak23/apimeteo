@@ -35,7 +35,8 @@ abstract class Table
 	protected User $user;
 
 	/**
-	 * @param Nette\Database\Context $db
+	 * 28.11.2026 (todo_2026-11-28.md, bod 14): PHPDoc zosúladený s natívnym typom (Context je v Nette zastaraný)
+	 * @param Nette\Database\Explorer $db
 	 * @throws Nette\InvalidStateException */
 	public function __construct(Nette\Database\Explorer $db)
 	{

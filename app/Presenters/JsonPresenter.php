@@ -64,7 +64,8 @@ final class JsonPresenter extends BasePresenter
 			throw new \Exception("Zariadenie s id:{$id} sa nenašlo", 404);
 		}
 
-		if (!$token || ($device['data']['json_token'] !== $token)) {
+		// 28.11.2026 (todo_2026-11-28.md, bod 4): porovnanie tokenu cez hash_equals() (ochrana proti timing útoku)
+		if (!$token || !is_string($device['data']['json_token'] ?? null) || !hash_equals($device['data']['json_token'], $token)) {
 			throw new \Exception("Token nesúhlasí.", 403);
 		}
 		return $device;

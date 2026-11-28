@@ -30,13 +30,13 @@ class SensorsPresenter extends BasePresenter
 	/** @var Model\Measures @inject */
 	public $measures;
 
-	/** @var Services\Config */
-	public $config;
+	// 28.11.2026 (todo_2026-11-28.md, bod 14): vlastná vlastnosť namiesto prekrytia BasePresenter::$config (ApiConfig, @inject)
+	private Services\Config $appConfig;
 
 	private Services\ChartDataSource $datasource;
 
 	public function __construct(Services\Config $config, Services\ChartDataSource $datasource) {
-		$this->config = $config;
+		$this->appConfig = $config;
 		$this->datasource = $datasource;
 	}
 
@@ -150,7 +150,7 @@ class SensorsPresenter extends BasePresenter
 			$minusYear,
 			$currentday,
 
-			$this->config->minYear
+			$this->appConfig->minYear
 		);
 		//dumpe($params);
 

@@ -1140,6 +1140,8 @@ final class ChartPresenter extends BasePresenter
 		} else if ($ct == 1) {
 			$outVal = $values[0];
 		} else {
+			// 28.11.2026 (todo_2026-11-28.md, bod 14): predvolená prvá položka – inak $outVal nebola definovaná, keď majú všetky položky ct_val = 0
+			$outVal = $values[0];
 			$max_ct = 0;
 			for ($i = 0; $i < $ct; $i++) {
 				if ($counts[$i] > $max_ct) {
@@ -1331,7 +1333,7 @@ final class ChartPresenter extends BasePresenter
 					$idx = intval($val * 9 / 25);
 					if ($idx > 8) $idx = 8;
 					$color = $this->colorsPlus[$idx];
-				} else if ($val < 0) {
+				} else { // 28.11.2026 (todo_2026-11-28.md, bod 14): bolo `else if ($val < 0)` – $color nemusela byť definovaná
 					$idx = intval(-$val * 9 / 15);
 					if ($idx > 8) $idx = 8;
 					$color = $this->colorsMinus[$idx];
@@ -1473,7 +1475,7 @@ final class ChartPresenter extends BasePresenter
 						if ($idx > 0) $ctPlus++;
 						if ($idx > 4) $ctPlusMoc++;
 						$color = $this->colorsPlus[$idx];
-					} else if ($val - $avgVal < 0) {
+					} else { // 28.11.2026 (todo_2026-11-28.md, bod 14): bolo `else if ($val - $avgVal < 0)` – $color nemusela byť definovaná
 						$idx = intval($avgVal - $val);
 						if ($idx > 8) $idx = 8;
 						if ($idx > 0) $ctMinus++;
