@@ -34,9 +34,9 @@ class PV_Sensors extends Table
 		$this->user = $user;
 	}
 
-	public function getDeviceSensors(int $deviceId, int $monitoring = 0): Selection
+	public function getDeviceSensors(int $deviceId, int $monitoring = 0, string $order = 'id ASC'): Selection
 	{
-		$sensors = $this->findBy(['device_id' => $deviceId])->order('id ASC');
+		$sensors = $this->findBy(['device_id' => $deviceId])->order($order);
 
 		foreach ($sensors as $sensor) {
 			$warningIcon = 0;

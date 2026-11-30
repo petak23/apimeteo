@@ -3,6 +3,7 @@
 ## 1. Prehľad a tech stack
 - **Účel:** REST/JSON API pre správu meteostaníc, zber dát zo senzorov, generovanie štatistík/grafov a správu používateľov.
 - **Tech stack:** PHP 8.x (`declare(strict_types=1);` vo všetkých súboroch), Nette Framework (DI, Database Explorer, Security, Schema).
+- Nikdy nečítaj ani neindexuj priečinky: `vendor/`, `node_modules/`, `temp/`, `log/`, `.git/`. `.github/`
 - **Testovanie a analýza:** Nette Tester, PHPStan.
 - **Štruktúra projektu:**
   - `app/Presenters/` – API endpointy, validácia vstupov, JSON odpovede

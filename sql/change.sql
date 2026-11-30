@@ -165,3 +165,16 @@ CHANGE `sensor_id` `sensor_id` smallint(6) NOT NULL COMMENT 'Id senzora' AFTER `
 ADD FOREIGN KEY (`sensor_id`) REFERENCES `sensors` (`id`);
 
 -- OK - done
+
+-- 2026-11-30
+ALTER TABLE `sensors`
+ADD `order` smallint(6) NOT NULL DEFAULT '1' COMMENT 'Poradie zobrazovania senzorov' AFTER `channel_id`;
+
+UPDATE `sensors` SET `order` = '5' WHERE `id` = '13';
+UPDATE `sensors` SET `order` = '6' WHERE `id` = '14';
+UPDATE `sensors` SET `order` = '3' WHERE `id` = '15';
+UPDATE `sensors` SET `order` = '7' WHERE `id` = '16';
+UPDATE `sensors` SET `order` = '8' WHERE `id` = '17';
+UPDATE `sensors` SET `order` = '9' WHERE `id` = '18';
+UPDATE `sensors` SET `order` = '2' WHERE `id` = '19';
+UPDATE `sensors` SET `order` = '4' WHERE `id` = '20';

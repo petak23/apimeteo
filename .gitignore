@@ -8,3 +8,4 @@ www/favicon
 .history/
 ssl/
 www/data/
+composer.lock
