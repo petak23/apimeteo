@@ -160,7 +160,7 @@ class PV_Devices
 		}
 		if ($with_sensors) {
 			// Pridám zariadenie a k nemu načítam senzory
-			$sensors = $this->pv_sensors->getDeviceSensors($device->id, $d->attrs['monitoring']);
+			$sensors = $this->pv_sensors->getDeviceSensors($device->id, $d->attrs['monitoring'], 'order ASC, id ASC');
 			if ($sensors != null && $sensors->count()) {
 				foreach ($sensors as $s) {
 					$d->addSensor($s, $return_as_array);
@@ -355,7 +355,8 @@ class VDevice
 			];
 			
 		}
-		$this->sensors[$sensorAttrs->id] = $return_as_array ? $out : $sensorAttrs;
+		//dumpe($out, $sensorAttrs);
+		$this->sensors[/*$sensorAttrs->id*/] = $return_as_array ? $out : $sensorAttrs;
 	}
 
 	private function secondsToTime(int $inputSeconds): string
