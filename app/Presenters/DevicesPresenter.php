@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Presenters;
 
 use App\Model;
@@ -7,6 +9,7 @@ use App\Model\PV_Updates;
 use App\Services;
 use Nette\Database;
 use Nette\Http\FileUpload;
+use Nette\Schema\Expect;
 use Nette\Utils\DateTime;
 use Nette\Utils\Strings;
 
@@ -90,7 +93,11 @@ class DevicesPresenter extends BasePresenter
 				$device['data'] = array_merge($dd, [
 					'jsonUrl'		=> $this->link('//:Json:data', ['token' => $dd['json_token'], 'id' => $dd['id']]),
 					'jsonUrl2'	=> $this->link('//:Json:meteo', ['token' => $dd['json_token'], 'id' => $dd['id'], 'temp' => 'MENO_TEMP_SENZORU', 'rain' => 'MENO_RAIN_SENZORU']),
-					'blobUrl'		=> $this->link('//:Gallery:show', ['token' => $dd['blob_token'], 'id' => $dd['id']]),
+					// 04.12.2026 (todo_2026-11-28.md, bod 15): bez blob_token sa odkaz do galérie nedá vytvoriť
+					// (token je povinný parameter Gallery:show) → null namiesto chyby „Invalid link“
+					'blobUrl'		=> $dd['blob_token'] !== null && $dd['blob_token'] !== ''
+						? $this->link('//:Gallery:show', ['token' => $dd['blob_token'], 'id' => $dd['id']])
+						: null,
 					'url'				=> /*$this->link('//:Ra:')*/ $this->template->baseUrl . '/ra',
 					'name_no_prefix' => $name_no_prefix,
 					'passphrase' => $pp,
@@ -158,9 +165,20 @@ class DevicesPresenter extends BasePresenter
 	 * Prázdna passphrase pri úprave znamená "nemeniť". */
 	public function actionEdit(int $id) : void {
 		
-		$_post = json_decode(file_get_contents("php://input"), true);
-		
-		if (!is_array($_post) || !isset($_post['name']) || !is_string($_post['name']) || trim($_post['name']) === '') {
+		// 04.12.2026 (todo_2026-11-28.md, bod 10): validácia cez Nette\Schema namiesto ručných kontrol.
+		// name je povinný neprázdny reťazec, ostatné polia EDIT_FIELDS nepovinné skalárne hodnoty alebo null.
+		// passphrase zostáva mixed: hodnota, ktorá nie je reťazec, sa ako predtým ignoruje (pozri nižšie).
+		// Nepovolené kľúče schéma prepustí a odfiltruje ich array_intersect_key; skipDefaults = chýbajúce polia sa nemenia.
+		// Pri chybe rovnaká odpoveď ako predtým (status 404).
+		$fields = [
+			'name' => Expect::string()->assert(fn(string $s): bool => trim($s) !== '', 'neprázdny názov')->required(),
+			'passphrase' => Expect::mixed(),
+		];
+		foreach (array_diff(self::EDIT_FIELDS, array_keys($fields)) as $field) {
+			$fields[$field] = Expect::scalar()->nullable();
+		}
+		$_post = $this->readJsonBody(Expect::structure($fields)->otherItems()->skipDefaults()->castTo('array'));
+		if ($_post === null) {
 			$this->sendJson(["status" => 404, "message" => "Nekorektné alebo chýbajúce data z formuláru"]);
 		}
 

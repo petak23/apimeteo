@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Model;
 
 use App\Exceptions\NoSessionException;
@@ -33,7 +35,8 @@ class PV_Sessions extends Table
 			'remote_ip' => $remoteIp
 		]);
 
-		return $row->id;
+		// 04.12.2026 (todo_2026-11-28.md, bod 7): návratový typ int – pri strict_types sa id už nepretypuje automaticky
+		return (int) $row->id;
 	}
 
   public function deleteSession(int $id): void

@@ -6,6 +6,7 @@ namespace App\Presenters;
 
 use App\Model;
 use App\Services;
+use Nette\Schema\Expect;
 //use App\Services\Logger;
 //use Nette\Application\UI\Form;
 //use Nette\Http\Url;
@@ -163,8 +164,15 @@ final class ViewPresenter extends BasePresenter
 		if (!$this->user->isLoggedIn()) {
 			$this->sendJson(["status" => 401, "message" => "Nie ste prihlásený!"]);
 		} else {
-			$_post = json_decode(file_get_contents("php://input"), true);
-			$_post = is_array($_post) ? array_intersect_key($_post, array_flip(self::VIEW_EDIT_FIELDS)) : [];
+			// 04.12.2026 (todo_2026-11-28.md, bod 10): validácia cez Nette\Schema – povolené polia sú nepovinné skalárne hodnoty
+			// alebo null. Nepovolené kľúče sa ignorujú; skipDefaults = chýbajúce polia sa nemenia.
+			// Neplatné dáta = rovnaká odpoveď ako chýbajúce (status 400).
+			$fields = [];
+			foreach (self::VIEW_EDIT_FIELDS as $field) {
+				$fields[$field] = Expect::scalar()->nullable();
+			}
+			$_post = $this->readJsonBody(Expect::structure($fields)->otherItems()->skipDefaults()->castTo('array'));
+			$_post = $_post !== null ? array_intersect_key($_post, array_flip(self::VIEW_EDIT_FIELDS)) : [];
 			if (empty($_post)) {
 				$this->sendJson(["status" => 400, "message" => "Chýbajúce dáta!"]);
 			} else {

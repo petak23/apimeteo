@@ -1,10 +1,13 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Presenters;
 
 use App\Model;
 use App\Services;
 use Nette\Database;
+use Nette\Schema\Expect;
 use function sprintf, intval;
 
 /**
@@ -135,7 +138,8 @@ class SensorsPresenter extends BasePresenter
 		$params = new Model\ChartParameters(
 			$dateFrom,
 			$lenDays,
-			$altYear,
+			// 04.12.2026 (todo_2026-11-28.md, bod 7): ChartParameters čaká ?string; pri strict_types by int vyhodil TypeError
+			$altYear === null ? null : (string) $altYear,
 			$plus,
 			$minus,
 			$altplus,
@@ -256,24 +260,47 @@ class SensorsPresenter extends BasePresenter
 		$this->forward('Devices:edit', ['id' => $id]);
 	}
 
+	/**
+	 * 04.12.2026 (todo_2026-11-28.md, bod 10): Stĺpce tabuľky sensors, ktoré môže užívateľ meniť cez actionSensoredit.
+	 * Predtým sa zapisoval celý POST (okrem dev_name, dev_desc, user_id, unit), takže sa dalo zmeniť aj device_id
+	 * (presun senzora k cudziemu zariadeniu), id alebo prevádzkové hodnoty (last_out_value, warn_*_fired ...).
+	 * Pozor: MsgProcessor páruje dáta zo zariadenia podľa device_id + name, takže premenovanie senzora preruší
+	 * príjem dát, kým firmvér nepošle nové meno.
+	 */
+	private const SENSOR_EDIT_FIELDS = [
+		'name', 'desc', 'order', 'id_value_types', 'msg_rate', 'display_nodata_interval', 'preprocess_data', 'preprocess_factor',
+		'warn_max', 'warn_max_after', 'warn_max_val', 'warn_max_val_off', 'warn_max_text',
+		'warn_min', 'warn_min_after', 'warn_min_val', 'warn_min_val_off', 'warn_min_text',
+	];
+
 	public function actionSensoredit(int $id) : void {
-		
-		$_post = json_decode(file_get_contents("php://input"), true);
-		
-		if ($_post == null) {
+
+		// 04.12.2026 (todo_2026-11-28.md, bod 10): validácia cez Nette\Schema. name je pri zadaní neprázdny reťazec,
+		// ostatné povolené polia sú nepovinné skalárne hodnoty alebo null. Nepovolené kľúče sa ignorujú
+		// a skipDefaults zaručí, že chýbajúce polia sa nemenia. Neplatné alebo prázdne dáta = rovnaká odpoveď ako predtým (404).
+		$fields = ['name' => Expect::string()->assert(fn(string $s): bool => trim($s) !== '', 'neprázdny názov')];
+		foreach (array_diff(self::SENSOR_EDIT_FIELDS, ['name']) as $field) {
+			$fields[$field] = Expect::scalar()->nullable();
+		}
+		$_post = $this->readJsonBody(Expect::structure($fields)->otherItems()->skipDefaults()->castTo('array'));
+		$values = $_post !== null ? array_intersect_key($_post, array_flip(self::SENSOR_EDIT_FIELDS)) : [];
+
+		if ($values === []) {
 			$out = ["status" => 404, "message" => "Nekorektné alebo chýbajúce data z formuláru"];
 		} else {
-			$values = $_post;
 			$sensor = $this->sensors->getSensor($id);
 			if (!$sensor) {
 				$out = ["status" => 404, "message" => "Senzor sa nenašiel"];
+			} else if (!$this->user->isLoggedIn()) {
+				// 04.12.2026 (todo_2026-11-28.md, bod 13 – našiel test): ACL povoľuje sensoredit aj hosťovi; pre neho
+				// nasledujúca vetva spadla na getIdentity()->email (null) s HTML chybou 500 namiesto JSON odpovede
+				$out = ["status" => 401, "message" => "Pre úpravu senzora sa musíte prihlásiť!"];
 			} else if( $this->user->id != $sensor->device->user_id ) {
 				Services\Logger::log( 'audit', Services\Logger::ERROR , 
 					sprintf("Užívateľ #%s (%s) zkúsil editovať senzor patriaci zariadeniu užívateľa #%s", $this->user->id, $this->user->getIdentity()->email, $sensor->device->user_id));
 				$this->user->logout(true);
 				$out = ["status" => 500, "message" => "K tomuto senzoru nemáte oprávnený prístup!"];
 			} else {
-				unset($values['dev_name'], $values['dev_desc'], $values['user_id'], $values['unit']); 
 				$out = ($this->sensors->save($id, $values) === null) ? ["status" => 500, "message" => "Chyba pri ukladaní údajov senzora."] : $this->sensors->getAndCheckSensorAccess($id);
 			}
 		}

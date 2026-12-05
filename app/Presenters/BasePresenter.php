@@ -9,6 +9,7 @@ use App\Services;
 use Nette;
 use Nette\Application\UI\Presenter;
 use Nette\Http\IResponse;
+use Nette\Schema;
 
 use function in_array;
 
@@ -125,6 +126,32 @@ abstract class BasePresenter extends Presenter
 			$user->logout(true);
 			$this->sendJson(['status' => 500, 'message' => "K {$what} nemáte oprávnený prístup!"]);
 		}
+	}
+
+	/**
+	 * 04.12.2026 (todo_2026-11-28.md, bod 10): Načíta JSON telo požiadavky a overí ho schémou Nette\Schema.
+	 * Vráti overené dáta ako pole, alebo null, ak telo nie je JSON objekt alebo nevyhovuje schéme.
+	 * Do $errorPaths zapíše cesty polí, ktoré schéme nevyhoveli (napr. 'email'). Ak telo nie je JSON objekt,
+	 * zostane pole prázdne. Volajúci podľa toho pošle rovnaký stavový kód a správu ako pred zavedením schém.
+	 * @param string[] $errorPaths
+	 * @return array<string, mixed>|null
+	 */
+	protected function readJsonBody(Schema\Schema $schema, ?array &$errorPaths = null): ?array
+	{
+		$errorPaths = [];
+		$data = json_decode((string) file_get_contents('php://input'), true);
+		if (!is_array($data)) {
+			return null;
+		}
+		try {
+			$out = (new Schema\Processor)->process($schema, $data);
+		} catch (Schema\ValidationException $e) {
+			foreach ($e->getMessageObjects() as $message) {
+				$errorPaths[] = implode('.', $message->path);
+			}
+			return null;
+		}
+		return (array) $out;
 	}
 
 	public function beforeRender(): void

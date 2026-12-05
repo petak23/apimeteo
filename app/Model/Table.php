@@ -10,17 +10,18 @@ use Nette\Database\Table\Selection;
 use Nette\Security\User;
 use Nette\Utils\Strings;
 
+use function strlen;
 
 /**
  * Reprezentuje repozitar pre databázovu tabulku
  * 
- * Posledna zmena(last change): 14.11.2026
+ * Posledna zmena(last change): 04.12.2026
  * 
  * @author Ing. Peter VOJTECH ml <petak23@gmail.com>
  * @copyright  Copyright (c) 2012 - 2026 Ing. Peter VOJTECH ml.
  * @license
  * @link       http://petak23.echo-msz.eu
- * @version 1.0.6
+ * @version 1.0.7
  *
  */
 abstract class Table
@@ -31,7 +32,7 @@ abstract class Table
 	/** @var Nette\Database\Explorer */
 	protected $connection;
 
-	protected string $tableName;
+	protected string $tableName = "";
 	protected User $user;
 
 	/**
@@ -41,7 +42,7 @@ abstract class Table
 	public function __construct(Nette\Database\Explorer $db)
 	{
 		$this->connection = $db;
-		if ($this->tableName === NULL) {
+		if (!strlen($this->tableName)) {
 			$class = get_class($this);
 			throw new Nette\InvalidStateException("Názov tabuľky musí byť definovaný v $class::\$tableName.");
 		}
@@ -161,9 +162,9 @@ abstract class Table
 
 	/** 
 	 * Prida zaznam(y) do tabulky
-	 * @param  array|\Traversable|Selection array($column => $value)|\Traversable|Selection for INSERT ... SELECT
+	 * @param  iterable $data array($column => $value)|\Traversable|Selection for INSERT ... SELECT
 	 * @return ActiveRow|int|bool Returns IRow or number of affected rows for Selection or table without primary key */
-	public function add($data)
+	public function add(iterable $data)
 	{
 		return $this->getTable()->insert($data);
 	}
@@ -171,9 +172,9 @@ abstract class Table
 	/** 
 	 * Opravy v tabulke zaznam s danym id
 	 * @param mixed $id primary key
-	 * @param iterable (column => value)
+	 * @param iterable $data (column => value)
 	 * @return ActiveRow|null */
-	public function oprav($id, $data): ?ActiveRow
+	public function oprav($id, iterable $data): ?ActiveRow
 	{
 		$this->find($id)->update($data); //Ak nieco opravil tak true inak(nema co opravit) false
 		return $this->find($id);

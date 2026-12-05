@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Model;
 
 use Nette;
@@ -64,7 +66,7 @@ class PV_Sensors extends Table
 		if ($sensor === null && $return_as_array) {
 			return ['status' => 404, 'message' => 'Sensor s id ' . $sensorId . ' sa nenašiel.'];
 		}
-		if ($return_as_array && $sensor) {
+		if ($return_as_array) {
 			$out = $sensor->toArray();
 
 			//dumpe($sensor, $out);

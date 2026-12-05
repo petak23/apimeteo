@@ -351,47 +351,24 @@ class ChartDataSource
 		// 28.11.2026 (todo_2026-11-28.md, bod 5): zoznam ID sa už nespája do SQL reťazca, ide ako parameter `IN (?)`
 		$sensorIds = array_map(fn($sensor) => (int) $sensor['id'], $sensors);
 
+		// 04.12.2026 (todo_2026-11-28.md, bod 6): týždenný súčet sa počíta v SQL (GROUP BY ISO týždeň),
+		// nie v PHP cyklom cez všetky denné riadky. Bod grafu je, ako predtým, na prvom dni s dátami v týždni
+		// (MIN(rec_date)); súčet je zo všetkých zvolených senzorov.
+		// Pôvodný cyklus pripočítal prvý riadok dvakrát (prvý týždeň mal súčet vyšší o hodnotu prvého dňa) – to už nerobí.
 		$result = $this->database->query("
-			SELECT sensor_id, rec_date, WEEK(rec_date,3) as week, rec_hour, min_val, min_time, max_val, max_time, avg_val, sum_val
+			SELECT MIN(rec_date) AS first_date, SUM(sum_val) AS week_sum
 			from sumdata
 			where rec_date >= ?
 			and rec_date < ?
 			and sensor_id IN (?)
 			and sum_type = 2
-			order by rec_date asc, rec_hour asc
+			group by YEARWEEK(rec_date, 3)
+			order by first_date asc
 		", $dateTimeFrom , $dateTimeTo, $sensorIds );
 
-		// Debugger::log( "loading  $sensorId, $dateTimeFrom, $intervalLenDays, $mode " );
-
-		$prevWeek = NULL;
-		$curRelTime = NULL;
-		$curSum = 0;
-
-		// poznamka - casy TIME se vraceji jako PHP DateInterval
 		foreach ($result as $row) {
-			// Debugger::log( $row );
-
-			$relTime = $this->computeOffsetWeeksum( $row->rec_date, $startTs );
-
-			if( $prevWeek===NULL ) {
-				$prevWeek = $row->week;
-				$curRelTime = $relTime;
-				$curSum = floatval($row->sum_val);
-			}
-
-			if( $prevWeek != $row->week ) {
-				$rc->pushPoint( new ChartPoint( $curRelTime, $curSum ) );
-
-				$prevWeek = $row->week;
-				$curRelTime = $relTime;
-				$curSum = floatval($row->sum_val);
-			} else {
-				$curSum += floatval($row->sum_val);
-			}
-		}
-
-		if( $prevWeek!==NULL ) {
-			$rc->pushPoint( new ChartPoint( $curRelTime, $curSum ) );
+			$relTime = $this->computeOffsetWeeksum( $row->first_date, $startTs );
+			$rc->pushPoint( new ChartPoint( $relTime, floatval($row->week_sum) ) );
 		}
 
 		// Debugger::log( $rc->toString( TRUE ) );

@@ -65,11 +65,7 @@ class PV_Updates extends Table
 	}
 
 	/**
-	 * Zmaže Update
-	 * @param int $deviceId
-	 * @param int $updateId
-	 * @param string $datadir
-	 * @return int Počet zmazaných položiek
+	 * Zmaže Update z DB a súbor z disku
 	 */
 	public function otaDeleteUpdate(int $deviceId, int $updateId, string $datadir): string
 	{

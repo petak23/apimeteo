@@ -31,7 +31,7 @@ class User_main extends Table
 
 	use Nette\SmartObject;
 
-	protected string $tableName = 'user_main';//'rausers'; 
+	protected string $tableName = 'user_main';
 
 	private Security\Passwords $passwords;
 	private string $baseUrl;
@@ -42,10 +42,6 @@ class User_main extends Table
 	public function __construct(string $baseUrl, Database\Explorer $db, Security\Passwords $passwords)
 	{
 		$this->connection = $db;
-		if ($this->tableName === NULL) {
-			$class = get_class($this);
-			throw new Nette\InvalidStateException("Názov tabuľky musí byť definovaný v $class::\$tableName.");
-		}
 		$this->passwords = $passwords;
 		$this->baseUrl = $baseUrl;
 	}
@@ -185,9 +181,8 @@ class User_main extends Table
 
 	/** 
 	 * Oprava email-u a monitoring_token-u užívateľa
-	 * @param iterable $data
 	 * @return Database\Table\ActiveRow|array|null */
-	public function updateUser(int $id, $values, bool $return_as_array = false): Database\Table\ActiveRow|array|null
+	public function updateUser(int $id, array $values, bool $return_as_array = false): Database\Table\ActiveRow|array|null
 	{
 		return $this->save($id, [
 			'email' => $values['email'],

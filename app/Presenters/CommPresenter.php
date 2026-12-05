@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Presenters;
 
 use App\Model;
@@ -196,12 +198,14 @@ class CommPresenter extends BasePresenter
 			
 			if( !isset($json_msg["session_id"]) || 
 					!isset($json_msg["session_hash"]) || 
-					Strings::length( $json_msg["session_hash"] ) == 0  
+					Strings::length( (string) $json_msg["session_hash"] ) == 0
 				) {
 				throw new \Exception("[CommPresenter:actionDatajson] Empty session ID.");
-			} 
+			}
 
-			$sessionDevice = $this->pv_sessions->checkSessionPV( $json_msg["session_id"], $json_msg["session_hash"] ); // Over session id voči session hash
+			// 04.12.2026 (todo_2026-11-28.md, bod 7): pri strict_types explicitné pretypovanie hodnôt z JSON zariadenia
+			// (predtým ich PHP pretypovalo samo, napr. session_id poslané ako reťazec "887")
+			$sessionDevice = $this->pv_sessions->checkSessionPV( (int) $json_msg["session_id"], (string) $json_msg["session_hash"] ); // Over session id voči session hash
 			$logger->setContext("D;D:{$sessionDevice->device_id}");
 			$data_string = json_encode([
 				"sensors" => $json_msg["sensors"],
@@ -228,8 +232,11 @@ class CommPresenter extends BasePresenter
 				throw new \Exception("Incorrect data length!: expected: " . strlen($data_string) . ", given: " . $json_msg["data_length"]);
 			}
 			
-			if (strlen($json_msg["log"])) { // Ak mi prichádza nejaká správa na zalogovanie tak to urob.
-				$logger->write(Logger::INFO, $json_msg["log"]);
+			// 04.12.2026 (todo_2026-11-28.md, bod 7): kľúč "log" je nepovinný – strlen(null) by pri strict_types
+			// vyhodil TypeError a celá správa s dátami by skončila chybou 400
+			$deviceLog = $json_msg["log"] ?? '';
+			if (is_scalar($deviceLog) && (string) $deviceLog !== '') { // Ak mi prichádza nejaká správa na zalogovanie tak to urob.
+				$logger->write(Logger::INFO, (string) $deviceLog);
 			}
 
 			$_data = [

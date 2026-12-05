@@ -160,8 +160,10 @@ class PV_Devices
 		}
 		if ($with_sensors) {
 			// Pridám zariadenie a k nemu načítam senzory
-			$sensors = $this->pv_sensors->getDeviceSensors($device->id, $d->attrs['monitoring'], 'order ASC, id ASC');
-			if ($sensors != null && $sensors->count()) {
+			// 04.12.2026 (todo_2026-11-28.md, bod 15): devices.monitoring môže byť NULL (predvolená hodnota stĺpca);
+			// getDeviceSensors() čaká int → NULL = 0 (monitoring vypnutý, rovnaký význam ako doteraz)
+			$sensors = $this->pv_sensors->getDeviceSensors($device->id, (int) ($d->attrs['monitoring'] ?? 0), 'order ASC, id ASC');
+			if ( $sensors->count()) {
 				foreach ($sensors as $s) {
 					$d->addSensor($s, $return_as_array);
 				}
@@ -290,7 +292,7 @@ class VDevices
 	): void {
 		$id = is_array($device->attrs) ? $device->attrs['id'] : $device->attrs->id;
 		$this->devices[$id] = $device;
-		if ($sensors != null && $sensors->count()) {
+		if ( $sensors->count()) {
 			foreach ($sensors as $s) {
 				$this->devices[$id]->addSensor($s, $return_sensors_as_array);
 			}

@@ -68,22 +68,24 @@ final class CrontaskPresenter extends BasePresenter
 	/** @var Model\PV_Notifications @inject */
 	public $notifications;
 
-	/** @var Nette\DI\Container @inject */
-	public $container;
-
-	/** Názov DI služby s exportérom (definuje sa v config/services.neon) */
-	private const EXPORT_SERVICE = 'exportPlugin';
+	// 04.12.2026 (todo_2026-11-28.md, bod 9): exportér sa injektuje cez konštruktor (rozhranie Services\ExportPlugin)
+	// namiesto $this->container->getService('exportPlugin'); injektovaný Nette\DI\Container odstránený
+	/** Exportér nameraných hodnôt; null = žiadna implementácia nie je zaregistrovaná v config/services.neon */
+	private ?Services\ExportPlugin $exporter;
 
 	/**
 	 * @param Services\CrontaskDataSource $datasource
 	 * @param Services\MailService $mailsv
+	 * @param Services\ExportPlugin|null $exporter
 	 */
 	public function __construct(
 		Services\CrontaskDataSource $datasource,
-		Services\MailService $mailsv
+		Services\MailService $mailsv,
+		?Services\ExportPlugin $exporter = null
 	) {
 		$this->datasource = $datasource;
 		$this->mailService = $mailsv;
+		$this->exporter = $exporter;
 	}
 
 	/**
@@ -203,12 +205,12 @@ final class CrontaskPresenter extends BasePresenter
 
 			$ct = 0;
 
-			if (!$this->container->hasService(self::EXPORT_SERVICE)) {
-				$logger->write(Logger::WARNING, "Služba '" . self::EXPORT_SERVICE . "' nie je nakonfigurovaná, export sa nevykoná.");
-				$this->template->result = "Export nie je nakonfigurovaný (chýba služba '" . self::EXPORT_SERVICE . "').";
+			$exporter = $this->exporter;
+			if ($exporter === null) {
+				$logger->write(Logger::WARNING, "Služba '" . Services\ExportPlugin::class . "' nie je nakonfigurovaná, export sa nevykoná.");
+				$this->template->result = "Export nie je nakonfigurovaný (chýba služba '" . Services\ExportPlugin::class . "').";
 				return;
 			}
-			$exporter = $this->container->getService(self::EXPORT_SERVICE);
 
 			while (true) {
 				$rows = $this->datasource->getExportData();
@@ -752,7 +754,7 @@ final class CrontaskPresenter extends BasePresenter
 	 * 1 = non-black
 	 * 2 = black+lamp
 	 */
-	private function testImage(string $filename, Logger $logger)
+	/*private function testImage(string $filename, Logger $logger)
 	{
 		$logger->write(Logger::DEBUG, "  $filename");
 		$count = 0;
@@ -793,10 +795,10 @@ final class CrontaskPresenter extends BasePresenter
 			$logger->write(Logger::ERROR,  "ERR: " . get_class($e) . ": " . $e->getMessage());
 			return 1;
 		}
-	}
+	}*/
 
 
-	private function processImages(Logger $logger)
+	/*private function processImages(Logger $logger)
 	{
 		$ctImages = 0;
 		$ctBlack = 0;
@@ -824,7 +826,7 @@ final class CrontaskPresenter extends BasePresenter
 		}
 
 		$logger->write(Logger::INFO,  "Images: done. $ctImages images, $ctBlack black.");
-	}
+	}*/
 
 
 	private function processPrelogin(Logger $logger): string
