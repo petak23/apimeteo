@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Model;
 
+use Nette\Utils\DateTime;
+
 /**
  * Model, ktory sa stara o tabulku measures
  * 
@@ -36,5 +38,47 @@ class Measures extends Table
 			return ['status' => 404, 'message' => 'Meranie pre senzor s id: ' . $id_sensor . ' sa nenašlo.'];
 		}
 		return $m->toArray();
+	}
+
+	/**
+	 * Minimálna a maximálna nameraná hodnota senzorov za aktuálny kalendárny deň aj s časom dosiahnutia.
+	 * Berie sa priamo z measures, lebo sumdata sa dopočítavajú až cronom.
+	 * Ak sa hodnota opakuje, platí čas prvého výskytu (rovnako ako pri sumdata).
+	 * @param int[] $sensorIds
+	 * @return array<int, array{min_val: float, min_time: string, max_val: float, max_time: string}> kľúčom je id senzora;
+	 *         senzor bez dnešných meraní v poli chýba */
+	public function getTodayMinMax(array $sensorIds): array
+	{
+		if (!$sensorIds) {
+			return [];
+		}
+
+		$rows = $this->findAll()
+			->select('sensor_id, data_time, out_value')
+			->where('sensor_id', $sensorIds)
+			->where('data_time >= ?', new DateTime('today'))
+			->where('data_time < ?', new DateTime('tomorrow'))
+			->where('out_value IS NOT NULL')
+			->order('data_time ASC');
+
+		$out = [];
+		foreach ($rows as $row) {
+			$id = (int) $row->sensor_id;
+			$value = (float) $row->out_value;
+			$time = $this->formatDateTimeValue($row->data_time);
+			if (!isset($out[$id])) {
+				$out[$id] = ['min_val' => $value, 'min_time' => $time, 'max_val' => $value, 'max_time' => $time];
+				continue;
+			}
+			if ($value < $out[$id]['min_val']) {
+				$out[$id]['min_val'] = $value;
+				$out[$id]['min_time'] = $time;
+			}
+			if ($value > $out[$id]['max_val']) {
+				$out[$id]['max_val'] = $value;
+				$out[$id]['max_time'] = $time;
+			}
+		}
+		return $out;
 	}
 }

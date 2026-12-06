@@ -35,8 +35,9 @@ tracy:
 	email: %admin_email%
 
 security:
-	# vymazať identitu po odhlásení a expirácii
-	persistIdentity: false
+	authentication:
+		# Zmazať identitu po odhlásení a expirácii
+		persistIdentity: false
 
 di:
 	export:

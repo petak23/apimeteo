@@ -90,6 +90,11 @@ class DevicesPresenter extends BasePresenter
 					}
 				}
 
+				$minMax = $this->measures->getTodayMinMax(array_column($dd['sensors'], 'id'));
+				foreach ($dd['sensors'] as $k => $sensor) {
+					$dd['sensors'][$k]['minmax_today'] = $minMax[$sensor['id']] ?? null;
+				}
+
 				$device['data'] = array_merge($dd, [
 					'jsonUrl'		=> $this->link('//:Json:data', ['token' => $dd['json_token'], 'id' => $dd['id']]),
 					'jsonUrl2'	=> $this->link('//:Json:meteo', ['token' => $dd['json_token'], 'id' => $dd['id'], 'temp' => 'MENO_TEMP_SENZORU', 'rain' => 'MENO_RAIN_SENZORU']),
@@ -123,6 +128,7 @@ class DevicesPresenter extends BasePresenter
 		if ($device['status'] == 200) {
 			$dd = $device['data'];
 			$se = [];
+			$minMax = $this->measures->getTodayMinMax(array_column($dd['sensors'], 'id'));
 			foreach ($dd['sensors'] as $sensor) {
 				$sumdata = $this->sumdata->getOneDay($sensor['id'], 'rec_date DESC, rec_hour DESC', 24, true);
 				//dump($sensor);
@@ -133,7 +139,8 @@ class DevicesPresenter extends BasePresenter
 					'last_data_time' => $sensor['last_data_time'],
 					'last_out_value' => $sensor['last_out_value'],
 					'sumdata' => $sumdata,
-					'sumdata_day' => $this->sumdata->getOneDaySum($sensor['id'])
+					'sumdata_day' => $this->sumdata->getOneDaySum($sensor['id']),
+					'minmax_today' => $minMax[$sensor['id']] ?? null
 				];
 			}
 			//dumpe($se);
