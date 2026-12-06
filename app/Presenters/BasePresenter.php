@@ -108,6 +108,15 @@ abstract class BasePresenter extends Presenter
 	}
 
 	/**
+	 * Vráti hodnotu z dát identity prihláseného užívateľa (email, prefix, id_user_roles, comm_id),
+	 * alebo null, ak užívateľ nie je prihlásený alebo kľúč neexistuje. */
+	protected function identityData(string $key): mixed
+	{
+		$identity = $this->getUser()->getIdentity();
+		return $identity instanceof Nette\Security\SimpleIdentity ? ($identity->getData()[$key] ?? null) : null;
+	}
+
+	/**
 	 * Overí, že prihlásený užívateľ je vlastníkom objektu ($ownerId = user_id).
 	 * Ak nie je prihlásený, pošle 401. Ak je vlastník iný, zaloguje pokus do auditu,
 	 * užívateľa odhlási a pošle 500 (rovnako ako PV_Sensors::getAndCheckSensorAccess).
@@ -122,7 +131,7 @@ abstract class BasePresenter extends Presenter
 		if ((int) $user->getId() !== $ownerId) {
 			Services\Logger::log('audit', Services\Logger::ERROR,
 				sprintf("Užívateľ #%s (%s) sa pokúšal o prístup k %s, ktoré patrí užívateľovi #%s",
-					$user->getId(), $user->getIdentity()->email, $what, $ownerId));
+					$user->getId(), $this->identityData('email'), $what, $ownerId));
 			$user->logout(true);
 			$this->sendJson(['status' => 500, 'message' => "K {$what} nemáte oprávnený prístup!"]);
 		}

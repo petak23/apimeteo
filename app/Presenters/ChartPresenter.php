@@ -103,7 +103,7 @@ final class ChartPresenter extends BasePresenter
 							IMG_COLOR_TRANSPARENT
 					]
 					);
-					$this->image->line(
+					imageline($this->image->getImageResource(),
 						$prevPointX,
 						$prevPointY,
 						$x,
@@ -333,6 +333,16 @@ final class ChartPresenter extends BasePresenter
 		);
 	}
 
+	/**
+	 * Prerusovana svetlosedá ciara (4 px ciara, 4 px medzera, ako zastarana imagedashedline()).
+	 * Nahradza imagedashedline(), ktora je v novsich verziach PHP zastarana. */
+	private function dashedLine(int $x1, int $y1, int $x2, int $y2): void
+	{
+		$c = $this->image->colorAllocate(200, 200, 200);
+		$this->image->setStyle([$c, $c, $c, $c, IMG_COLOR_TRANSPARENT, IMG_COLOR_TRANSPARENT, IMG_COLOR_TRANSPARENT, IMG_COLOR_TRANSPARENT]);
+		imageline($this->image->getImageResource(), $x1, $y1, $x2, $y2, IMG_COLOR_STYLED);
+	}
+
 	private function popiskaX(int $x, string $text)
 	{
 		$yPosOffset = 10;
@@ -390,12 +400,11 @@ final class ChartPresenter extends BasePresenter
 					ImageColor::rgb(150, 150, 150)
 				);
 
-				$this->image->dashedLine(
+				$this->dashedLine(
 					$x,
 					$this->chart->marginYT + 1,
 					$x,
-					$this->chart->marginYT + $this->chart->sizeY - 1,
-					ImageColor::rgb(200, 200, 200)
+					$this->chart->marginYT + $this->chart->sizeY - 1
 				);
 
 				$this->popiskaX($x, $curPos->format('d.m.y H'));
@@ -446,12 +455,11 @@ final class ChartPresenter extends BasePresenter
 					);
 				} else {
 					// hodiny
-					$this->image->dashedLine(
+					$this->dashedLine(
 						$x,
 						$this->chart->marginYT + 1,
 						$x,
-						$this->chart->marginYT + $this->chart->sizeY - 1,
-						ImageColor::rgb(200, 200, 200)
+						$this->chart->marginYT + $this->chart->sizeY - 1
 					);
 				}
 
@@ -632,12 +640,11 @@ final class ChartPresenter extends BasePresenter
 
 				if ($tickerVal != 0) {
 					// vodorovna cara
-					$this->image->dashedLine(
+					$this->dashedLine(
 						$this->chart->marginXL + 1,
 						$y,
 						$this->chart->marginXL + $this->chart->sizeX - 1,
-						$y,
-						ImageColor::rgb(200, 200, 200)
+						$y
 					);
 				}
 			}

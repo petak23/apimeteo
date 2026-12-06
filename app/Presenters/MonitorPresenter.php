@@ -9,13 +9,13 @@ use Nette;
 
 /**
  * Presenter pre prácu s monitoringom
- * Posledna zmena 29.10.2026
+ * Posledna zmena 06.12.2026
  * 
  * @author     Ing. Peter VOJTECH ml. <petak23@gmail.com>
  * @copyright  Copyright (c) 2022 - 2026 Ing. Peter VOJTECH ml.
  * @license
  * @link       http://petak23.echo-msz.eu
- * @version    1.0.1
+ * @version    1.0.2
  */
 final class MonitorPresenter extends BasePresenter
 {
@@ -26,7 +26,7 @@ final class MonitorPresenter extends BasePresenter
   public $devices;
 
   // http://apimeteo.echo-msz.eu/monitor/show/aaabbb/2/
-  public function renderShow(string $id, string $token)
+  public function renderShow(string $token, string $id)
   {
     $userData = $this->user_main->getUser((int)$id);
     if ($userData == null) {

@@ -297,7 +297,7 @@ class SensorsPresenter extends BasePresenter
 				$out = ["status" => 401, "message" => "Pre úpravu senzora sa musíte prihlásiť!"];
 			} else if( $this->user->id != $sensor->device->user_id ) {
 				Services\Logger::log( 'audit', Services\Logger::ERROR , 
-					sprintf("Užívateľ #%s (%s) zkúsil editovať senzor patriaci zariadeniu užívateľa #%s", $this->user->id, $this->user->getIdentity()->email, $sensor->device->user_id));
+					sprintf("Užívateľ #%s (%s) zkúsil editovať senzor patriaci zariadeniu užívateľa #%s", $this->user->id, $this->identityData('email'), $sensor->device->user_id));
 				$this->user->logout(true);
 				$out = ["status" => 500, "message" => "K tomuto senzoru nemáte oprávnený prístup!"];
 			} else {

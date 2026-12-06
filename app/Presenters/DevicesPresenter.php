@@ -191,7 +191,7 @@ class DevicesPresenter extends BasePresenter
 
 		$name = trim($_post['name']);
 		$values = array_intersect_key($_post, array_flip(self::EDIT_FIELDS));
-		$values['name'] = $this->user->getIdentity()->prefix . ":" . $name;
+		$values['name'] = $this->identityData('prefix') . ":" . $name;
 		$values['user_id'] = $this->user->id;
 
 		$passphrase = isset($_post['passphrase']) && is_string($_post['passphrase']) ? $_post['passphrase'] : '';
@@ -208,7 +208,7 @@ class DevicesPresenter extends BasePresenter
 				$out = ["status" => 404, "message" => "Zariadenie sa nenašlo"];
 			} else if ($this->user->id != $device->user_id) {
 				Services\Logger::log( 'audit', Services\Logger::ERROR , 
-					sprintf("Užívateľ #%s (%s) zkúsil editovať zariadenie #%s patriace užívateľovi #%s", $this->user->id, $this->user->getIdentity()->email, $id, $device->user_id));
+					sprintf("Užívateľ #%s (%s) zkúsil editovať zariadenie #%s patriace užívateľovi #%s", $this->user->id, $this->identityData('email'), $id, $device->user_id));
 				$this->user->logout(true);
 				$out = ["status" => 500, "message" => "K tomuto zariadeniu nemáte oprávnený prístup!"];
 			} else {
@@ -266,7 +266,7 @@ class DevicesPresenter extends BasePresenter
 			Services\Logger::log(
 				'audit',
 				Services\Logger::ERROR,
-				sprintf("Užívateľ #%s (%s) zkúsil editovať aktualizáciu zariadenia patriace užívateľovi #%s", $this->user->id, $this->user->getIdentity()->email, $device->attrs['user_id'])
+				sprintf("Užívateľ #%s (%s) zkúsil editovať aktualizáciu zariadenia patriace užívateľovi #%s", $this->user->id, $this->identityData('email'), $device->attrs['user_id'])
 			);
 			$this->user->logout(true);
 			$out = ["status" => 500, "message" => "K tomuto zariadeniu nemáte oprávnený prístup!"];

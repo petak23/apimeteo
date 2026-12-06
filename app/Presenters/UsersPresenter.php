@@ -64,7 +64,7 @@ class UsersPresenter extends BasePresenter
 			$this->_sendUserJson(401, 'Užívateľ nie je prihlásený!');
 		}
 		$_tmp = $this->user_main->getUser(
-				($id != 0 && $usr->getIdentity()->id_user_roles > 3) ? $id : $usr->getId(),
+				($id != 0 && (int) $this->identityData('id_user_roles') > 3) ? $id : $usr->getId(),
 				$usr->getId(),
 				$this->template->baseUrl,
 				true
@@ -77,9 +77,9 @@ class UsersPresenter extends BasePresenter
 					$_tmp['data']['self_enroll_error_count'],
 					$_tmp['data']['role'], // TODO @deprecadet
 				);
-		$permission = $this->user_permission->getAllowedPermission($usr->getIdentity()->id_user_roles, true);
+		$permission = $this->user_permission->getAllowedPermission((int) $this->identityData('id_user_roles'), true);
 		$this->_sendUserJson($_tmp['status'], "", $_tmp['data'],
-											$usr->getIdentity()->comm_id, 
+											$this->identityData('comm_id'), 
 											$permission);
 	}
 
@@ -153,7 +153,7 @@ class UsersPresenter extends BasePresenter
 			$this->_sendUserJson(401, 'Užívateľ nie je prihlásený!');
 		}
 
-		$isAdmin = $this->user->getIdentity()->id_user_roles > 3;
+		$isAdmin = (int) $this->identityData('id_user_roles') > 3;
 		if (!$isAdmin && $this->user->getId() != $id) {
 			$this->_sendUserJson(403, 'Nemáte dostatočné práva na zmenu údajov iného užívateľa!');
 		}
@@ -194,7 +194,7 @@ class UsersPresenter extends BasePresenter
 			return;
 		}
 		// Kontrola práv na zmenu hesla iného užívateľa
-		if ($this->user->getIdentity()->id_user_roles < 4 && $this->user->getId() != $id) {
+		if ((int) $this->identityData('id_user_roles') < 4 && $this->user->getId() != $id) {
 			$this->_sendUserJson(403, 'Nemáte dostatočné práva na zmenu hesla iného užívateľa!');
 			return;
 		}
