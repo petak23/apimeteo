@@ -12,7 +12,7 @@ use Nette\Utils\Validators;
 
 /**
  * Prezenter pre pristup k api užívateľov.
- * Posledna zmena(last change): 29.10.2025
+ * Posledna zmena(last change): 08.12.2026
  *
  * Modul: API
  *
@@ -20,17 +20,24 @@ use Nette\Utils\Validators;
  * @copyright  Copyright (c) 2012 - 2025 Ing. Peter VOJTECH ml.
  * @license
  * @link       http://petak23.echo-msz.eu
- * @version 1.0.4
+ * @version 1.0.5
  * @help 1.) https://forum.nette.org/cs/28370-data-z-post-request-body-reactjs-appka-se-po-ceste-do-php-ztrati
  * @help 2.) https://www.php.net/manual/en/function.checkdnsrr.php#48157
  */
 class UsersPresenter extends BasePresenter
 {
 	/**
-	 * Vráti zoznam všetkých užívateľov */
+	 * Vráti zoznam všetkých užívateľov – len pre administrátora.
+	 * ACL povoľuje roli active zdroj Users:default, preto sa rola overuje aj tu. */
 	public function actionDefault(): void
 	{
-		
+		if ((int) $this->identityData('id_user_roles') <= 3) {
+			$this->sendJson([
+				'status' => 403,
+				'reason' => 'no_permission',
+				'message' => 'Nemáte oprávnenie na vykonanie tejto akcie.',
+			]);
+		}
 		$this->sendJson($this->user_main->getUsers(true));
 	}
 
@@ -200,9 +207,10 @@ class UsersPresenter extends BasePresenter
 		}
 		
 		// 04.12.2026 (todo_2026-11-28.md, bod 10): validácia cez Nette\Schema (obe heslá povinné reťazce, iné kľúče sa ignorujú)
+		// Nové heslo má min. 6 znakov, rovnako ako vyžaduje actionLogIn
 		$_post = $this->readJsonBody(Expect::structure([
 			'old_password' => Expect::string()->required(),
-			'new_password' => Expect::string()->required(),
+			'new_password' => Expect::string()->min(6)->required(),
 		])->otherItems()->castTo('array'));
 		if ($_post === null) {
 			$this->_sendUserJson(400, 'Nekorektné alebo chýbajúce data z formuláru');

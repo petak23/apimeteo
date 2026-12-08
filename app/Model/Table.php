@@ -196,14 +196,14 @@ abstract class Table
 		return isset($id) ? $this->find($id)->delete() : 0;
 	}
 
-	public function formatDateTimeValue(mixed $value): ?string
+	public function formatDateTimeValue(mixed $value, string $format = 'd.m.Y H:i:s'): ?string
 	{
 		if ($value === null) {
 			return null;
 		}
 
 		if ($value instanceof \DateTimeInterface) {
-			return $value->format('d.m.Y H:i:s');
+			return $value->format($format);
 		}
 
 		return (string) $value;

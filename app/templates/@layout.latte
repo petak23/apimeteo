@@ -9,14 +9,35 @@
 </head>
 
 <body>
-	<div n:foreach="$flashes as $flash"  n:class="flash, $flash->type">{$flash->message}</div>
+	
 
 	<div class="container-fluid">
+		<div class="px-2 d-flex justify-content-between bg-primary-subtle">
+			<h1 n:block=title>Základná stránka pre API</h1>
+			<div class="pt-2"> 
+				<div class="badge text-primary text-bg-warning p-2">API Verzia {$api_version} | &copy; petak23</div>
+			</div>
+			<div class="pt-2" n:if="$user->isLoggedIn() && $user->isInRole('admin')">
+				<a n:href="Homepage:default" n:class="nav-link, $presenter->getAction() === 'default' ? active"
+					n:if="$presenter->getAction() !== 'default'"
+				>
+					Základný výpis
+				</a>
+				<a n:href="Homepage:api" n:class="nav-link, $presenter->getAction() === 'api' ? active"
+					n:if="$presenter->getAction() !== 'api'"
+				>
+					Podrobný výpis
+				</a>
+			</div>
+			<div n:if="$user->isLoggedIn()" class="pt-2">
+				<p class="mb-0 text-success-emphasis">Prihlásený ako: <strong>{$user->identity->prefix}</strong></p>	
+			</div>
+			<div n:else class="pt-2">
+				<p class="mb-0 text-warning-emphasis">Neprihlásený užívateľ</p>
+			</div>
+		</div>
+		<div n:foreach="$flashes as $flash"  n:class="flash, $flash->type">{$flash->message}</div>
 		{include content}
 	</div>
-
-	{block scripts}
-	{*<script src="https://unpkg.com/nette-forms@3/src/assets/netteForms.js"></script>*}
-	{/block}
 </body>
 </html>

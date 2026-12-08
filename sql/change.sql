@@ -178,3 +178,18 @@ UPDATE `sensors` SET `order` = '8' WHERE `id` = '17';
 UPDATE `sensors` SET `order` = '9' WHERE `id` = '18';
 UPDATE `sensors` SET `order` = '2' WHERE `id` = '19';
 UPDATE `sensors` SET `order` = '4' WHERE `id` = '20';
+
+--2026-12-07
+
+INSERT INTO `user_permission` (`id_user_roles`, `id_user_resource`, `actions`)
+VALUES ('3', '10', NULL);
+
+UPDATE `user_permission` SET `actions` = 'default' WHERE `id_user_resource` = '10' AND `id` = '13';
+
+-- 2026-12-08
+-- Rola active si môže zmeniť vlastné heslo (akcia Users:passwordchange)
+UPDATE `user_permission` up
+JOIN `user_resource` ur ON ur.`id` = up.`id_user_resource`
+SET up.`actions` = CONCAT(up.`actions`, ',passwordchange')
+WHERE ur.`name` = 'Users' AND up.`id_user_roles` = 3
+	AND FIND_IN_SET('passwordchange', up.`actions`) = 0;

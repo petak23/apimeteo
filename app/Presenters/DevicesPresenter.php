@@ -51,7 +51,24 @@ class DevicesPresenter extends BasePresenter
 
 	public function actionDefault(): void
 	{
-		$this->sendJson($this->devices->getDevicesUser($this->user->id));
+		$out = $this->devices->getDevicesUser($this->user->id);
+
+		// data je null, ak užívateľ nemá žiadne zariadenie
+		$sensorIds = [];
+		foreach ($out['data'] ?? [] as $device) {
+			$sensorIds = array_merge($sensorIds, array_column($device['sensors'] ?? [], 'id'));
+		}
+		// jeden dotaz pre senzory všetkých zariadení
+		$minMax = $this->measures->getTodayMinMax($sensorIds);
+		foreach ($out['data'] ?? [] as $id => $device) {
+			foreach ($device['sensors'] ?? [] as $k => $sensor) {
+				$out['data'][$id]['sensors'][$k]['minmax_today'] = $minMax[$sensor['id']] ?? null;
+			}
+			// passphrase a tokeny sa v zozname nevracajú (len v detaile Devices:device)
+			$out['data'][$id] = $this->devices->withoutSecrets($out['data'][$id]);
+		}
+
+		$this->sendJson($out);
 	}
 	/**
 	 * Vráti cez sendJson informácie o jednom zariadení
@@ -224,7 +241,7 @@ class DevicesPresenter extends BasePresenter
 				$this->sendJson(["status" => 400, "message" => "Pri vytváraní zariadenia je passphrase povinná."]);
 			}
 			try {
-				$new_device = $this->devices->createDevice( $values , true );
+				$new_device = $this->devices->withoutSecrets($this->devices->createDevice( $values , true ));
 				$out = ["status" => 200, "message" => "Zariadenie bolo vytvorené.", "device" => $new_device];
 			} catch (Database\UniqueConstraintViolationException  $e) {
 				$out = ["status" => 500, 

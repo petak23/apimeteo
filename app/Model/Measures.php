@@ -65,7 +65,7 @@ class Measures extends Table
 		foreach ($rows as $row) {
 			$id = (int) $row->sensor_id;
 			$value = (float) $row->out_value;
-			$time = $this->formatDateTimeValue($row->data_time);
+			$time = $this->formatDateTimeValue($row->data_time, 'H:i');
 			if (!isset($out[$id])) {
 				$out[$id] = ['min_val' => $value, 'min_time' => $time, 'max_val' => $value, 'max_time' => $time];
 				continue;

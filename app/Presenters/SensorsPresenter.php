@@ -49,6 +49,8 @@ class SensorsPresenter extends BasePresenter
 		$d = $this->devices->getDevice($id, true, true);
 		if ($this->devices->isFound($d)) {
 			$this->requireOwner((int) $d['data']['user_id'], "zariadeniu #{$id}");
+			// passphrase a tokeny sa tu nevracajú (len v detaile Devices:device)
+			$d['data'] = $this->devices->withoutSecrets($d['data']);
 		}
 		$this->sendJson($d);
 	}

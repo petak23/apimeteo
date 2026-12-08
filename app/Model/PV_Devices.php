@@ -55,6 +55,18 @@ class PV_Devices
 		return $this->database->table("devices");
 	}
 
+	/** Stĺpce devices, ktoré sa nesmú vracať v JSON odpovediach (výnimka: Devices:device pre vlastníka) */
+	private const SECRET_COLUMNS = ['passphrase', 'json_token', 'blob_token'];
+
+	/**
+	 * Odstráni z údajov zariadenia passphrase a tokeny.
+	 * @param array<string, mixed> $device
+	 * @return array<string, mixed> */
+	public function withoutSecrets(array $device): array
+	{
+		return array_diff_key($device, array_flip(self::SECRET_COLUMNS));
+	}
+
 	public function getDevicesUser(int $userId): array
 	{
 		$rc = new VDevices();

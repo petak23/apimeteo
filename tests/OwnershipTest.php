@@ -218,6 +218,51 @@ final class OwnershipTest extends TestCase
 	}
 
 
+	// --- api.md – bezpečnosť: masterPassword, zoznam užívateľov, tajomstvá zariadení ---
+
+	public function testAppSettingsHideMasterPassword(): void
+	{
+		$res = $this->login('a')->get('/homepage/myappsettings');
+		Assert::true(isset($res['json']['appName']), 'Chýba appName');
+		Assert::false(array_key_exists('masterPassword', $res['json']), 'masterPassword v odpovedi');
+	}
+
+	public function testUsersListIsOnlyForAdmin(): void
+	{
+		$res = $this->login('b')->get('/users');
+		Assert::same(403, $res['json']['status'] ?? null);
+		Assert::notContains($this->f['a']['email'], $res['body']);
+
+		$this->db->table('user_main')->where('id', $this->f['b']['user'])->update(['id_user_roles' => 4]);
+		$res = $this->login('b')->get('/users');
+		Assert::same($this->f['a']['email'], $res['json'][$this->f['a']['user']]['email'] ?? null);
+	}
+
+	public function testDeviceListsHideSecrets(): void
+	{
+		$a = $this->login('a');
+		$id = $this->f['a']['device'];
+		$list = $a->get('/devices')['json']['data'][$id] ?? [];
+		$sensors = $a->get('/sensors/' . $id)['json']['data'] ?? [];
+		$created = $a->post('/devices/edit/0', ['name' => 'devnew', 'passphrase' => 'heslo123', 'json_token' => 'tajny-token']);
+		$newId = $created['json']['device']['id'] ?? null;
+		if ($newId !== null) {
+			$this->db->table('devices')->where('id', $newId)->delete();
+		}
+
+		foreach (['devices' => $list, 'sensors' => $sensors, 'create' => $created['json']['device'] ?? []] as $case => $device) {
+			Assert::true(isset($device['id'], $device['name']), $case);
+			foreach (['passphrase', 'json_token', 'blob_token'] as $key) {
+				Assert::false(array_key_exists($key, $device), "{$case}: {$key}");
+			}
+		}
+
+		// detail pre vlastníka tokeny vracia (schválená výnimka)
+		$detail = $a->get('/devices/device/' . $id)['json']['data'] ?? [];
+		Assert::same($this->f['a']['json_token'], $detail['json_token'] ?? null);
+	}
+
+
 	// --- errors_todo.md bod 4 – senzory a merania ---
 
 	public function testSensorsOfForeignDevice(): void
