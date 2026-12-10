@@ -179,7 +179,7 @@ UPDATE `sensors` SET `order` = '9' WHERE `id` = '18';
 UPDATE `sensors` SET `order` = '2' WHERE `id` = '19';
 UPDATE `sensors` SET `order` = '4' WHERE `id` = '20';
 
---2026-12-07
+-- 2026-12-07
 
 INSERT INTO `user_permission` (`id_user_roles`, `id_user_resource`, `actions`)
 VALUES ('3', '10', NULL);

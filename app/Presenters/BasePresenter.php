@@ -43,7 +43,7 @@ abstract class BasePresenter extends Presenter
 	//#[Persistent]
 	//public $language = 'sk';
 
-	public string $api_version = "2026-11-25"; // Posledna zmena v API
+	public string $api_version = "2026-12-10"; // Posledna zmena v API
 
 	/** Pole s chybami pri uploade */
 	public array $upload_error = [
