@@ -25,7 +25,7 @@ class ChartSeries
 	 */
 	public $nr;
 
-	public function __construct( $data = null, Color $color = null, int $nr = 1 )
+	public function __construct( $data = null, ?Color $color = null, int $nr = 1 )
 	{
 		$this->data = $data;
 		$this->color = $color;
