@@ -126,6 +126,7 @@ final class JsonPresenter extends BasePresenter
 			'message' => 'OK',
 			'source' => 'Zdroj: SHMÚ, licencia CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/deed.sk)',
 			'station_id' => Model\Shmu::STATION_ID,
+			'station_name' => Model\Shmu::STATION_NAME,
 			'data' => $this->shmu->getLastHours(24),
 		]);
 	}

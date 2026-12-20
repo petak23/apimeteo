@@ -26,6 +26,7 @@ class Shmu extends Table
 
 	/** Climatologicky indikativ (ind_kli) stanice Gánovce */
 	public const STATION_ID = 11952;
+	public const STATION_NAME = 'Gánovce';
 
 	/** Pocet dni, po ktorych sa zaznamy mazu (rok) */
 	public const RETENTION_DAYS = 365;
