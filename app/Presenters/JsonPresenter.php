@@ -11,13 +11,13 @@ use Nette\Utils\DateTime;
 
 /**
  * Presenter pre prácu s JSON
- * Posledna zmena 25.09.2025
+ * Posledna zmena 20.12.2026
  * 
  * @author     Ing. Peter VOJTECH ml. <petak23@gmail.com>
- * @copyright  Copyright (c) 2022 - 2025 Ing. Peter VOJTECH ml.
+ * @copyright  Copyright (c) 2022 - 2026 Ing. Peter VOJTECH ml.
  * @license
  * @link       http://petak23.echo-msz.eu
- * @version    1.0.3
+ * @version    1.0.4
  */
 final class JsonPresenter extends BasePresenter
 {
@@ -26,6 +26,9 @@ final class JsonPresenter extends BasePresenter
 	// Database tables
 	/** @var Model\PV_Devices @inject */
 	public $devices;
+
+	/** @var Model\Shmu @inject */
+	public $shmu;
 
 	/** @var Services\InventoryDataSource */
 	private $datasource;
@@ -106,6 +109,25 @@ final class JsonPresenter extends BasePresenter
 		$response->setExpiration('1 sec');
 
 		$this->sendJson(['status' => '200', 'message' => 'OK', 'data' => $data]);
+	}
+
+	/**
+	 * Dáta zo stanice SHMÚ (Gánovce) za posledných 24 hodín. Verejné open data (CC BY 4.0), preto bez tokenu.
+	 * json/shmu
+	 */
+	public function renderShmu(): void
+	{
+		$response = $this->getHttpResponse();
+		$response->setHeader('Cache-Control', 'no-cache');
+		$response->setExpiration('1 sec');
+
+		$this->sendJson([
+			'status' => '200',
+			'message' => 'OK',
+			'source' => 'Zdroj: SHMÚ, licencia CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/deed.sk)',
+			'station_id' => Model\Shmu::STATION_ID,
+			'data' => $this->shmu->getLastHours(24),
+		]);
 	}
 
 	// json/meteo/aaabbb/2/?temp=bd358d05&rain=rain

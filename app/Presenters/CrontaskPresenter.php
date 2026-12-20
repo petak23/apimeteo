@@ -1,15 +1,15 @@
 <?php
 declare(strict_types=1);
 /**
- * Last change 23.10.2026
+ * Last change 20.12.2026
  * 
  * @github     Forked from petrbrouzda/RatatoskrIoT
  * 
- * @author     Ing. Peter VOJTECH ml. <petak23@gmail.com>
+ * @author     Ing. Peter VOJTECH ml.
  * @copyright  Copyright (c) 2021 - 2026 Ing. Peter VOJTECH ml.
  * @license
  * @link       http://petak23.echo-msz.eu
- * @version    1.0.4
+ * @version    1.0.5
  */
 namespace App\Presenters;
 
@@ -67,6 +67,9 @@ final class CrontaskPresenter extends BasePresenter
 
 	/** @var Model\PV_Notifications @inject */
 	public $notifications;
+
+	/** @var Model\Shmu @inject */
+	public $shmu;
 
 	// 04.12.2026 (todo_2026-11-28.md, bod 9): exportér sa injektuje cez konštruktor (rozhranie Services\ExportPlugin)
 	// namiesto $this->container->getService('exportPlugin'); injektovaný Nette\DI\Container odstránený
@@ -150,6 +153,7 @@ final class CrontaskPresenter extends BasePresenter
 				$this->endTime = $totalEnde;
 			}
 			//$this->processImages($logger); // TODO: ešte som nepozrel, či to bude fungovať...
+			$resultMsg .= $this->dataSHMU($logger);
 			$resultMsg = $resultMsg . "\n✅  Hour {$hourNow} OK\n";
 		} catch (\Exception $e) {
 			$logger->write(Logger::ERROR,  "ERR: " . get_class($e) . ": " . $e->getMessage());
@@ -444,6 +448,81 @@ final class CrontaskPresenter extends BasePresenter
 		return "✅  Poslaných " . count($rows) . " notifikácií.\n";
 	}
 
+
+	/** Adresár open data SHMÚ s aktuálnymi dátami automatických staníc (licencia CC BY 4.0) */
+	public const SHMU_DATA_URL = 'https://opendata.shmu.sk/meteorology/climate/now/data/';
+
+	/**
+	 * Stiahne aktuálne dáta stanice Gánovce z open data SHMÚ (CC BY 4.0, zdroj: SHMÚ),
+	 * uloží najnovší záznam do tabuľky shmu a zmaže záznamy staršie ako rok.
+	 * Chyba pri sťahovaní nezastaví ostatné úlohy cronu.
+	 */
+	private function dataSHMU(Logger $logger): string
+	{
+		try {
+			$deleted = $this->shmu->deleteOld();
+			if ($deleted > 0) {
+				$logger->write(Logger::INFO, "SHMU: zmazaných {$deleted} záznamov starších ako " . Model\Shmu::RETENTION_DAYS . " dní.");
+			}
+
+			$record = $this->fetchShmuRecord(Model\Shmu::STATION_ID);
+			if ($record === null) {
+				$logger->write(Logger::WARNING, "SHMU: v dátach nie je stanica " . Model\Shmu::STATION_ID . ".");
+				return "⚠️  SHMU: stanica " . Model\Shmu::STATION_ID . " sa v dátach nenašla.\n";
+			}
+			$added = $this->shmu->saveRecord(Model\Shmu::STATION_ID, $record);
+			$logger->write(Logger::INFO, "SHMU: záznam {$record['minuta']} (UTC) " . ($added ? "uložený" : "už existuje") . ", zmazaných {$deleted}.");
+			return "✅  SHMU: " . ($added ? "uložený" : "už existuje") . " záznam, zmazaných {$deleted} starých.\n";
+		} catch (\Exception $e) {
+			$logger->write(Logger::ERROR, "SHMU ERR: " . get_class($e) . ": " . $e->getMessage());
+			return "❌  SHMU ERROR: " . $e->getMessage() . "\n";
+		}
+	}
+
+	/**
+	 * Stiahne najnovší súbor z open data SHMÚ a vráti najnovší záznam danej stanice (null ak tam nie je).
+	 * @return array<string, mixed>|null
+	 */
+	private function fetchShmuRecord(int $stationId): ?array
+	{
+		$file = null;
+		foreach ([new DateTime(), (new DateTime())->modify('-1 day')] as $day) { // po polnoci môže byť dnešný adresár ešte prázdny
+			$dirUrl = self::SHMU_DATA_URL . $day->format('Ymd') . '/';
+			$listing = $this->httpGet($dirUrl);
+			if (preg_match_all('~href="(aws1min[^"]+\.json)"~', $listing, $m) > 0) {
+				$names = $m[1];
+				sort($names); // názov obsahuje čas, takže posledný je najnovší
+				$file = $dirUrl . end($names);
+				break;
+			}
+		}
+		if ($file === null) {
+			throw new \RuntimeException('SHMÚ: nenájdený žiadny súbor s dátami.');
+		}
+
+		$json = Nette\Utils\Json::decode($this->httpGet($file), forceArrays: true);
+		$latest = null;
+		foreach ($json['data'] ?? [] as $rec) {
+			if ((int) ($rec['ind_kli'] ?? 0) === $stationId && is_string($rec['minuta'] ?? null)
+				&& ($latest === null || $rec['minuta'] > $latest['minuta'])) {
+				$latest = $rec;
+			}
+		}
+		return $latest;
+	}
+
+	private function httpGet(string $url): string
+	{
+		$context = stream_context_create(['http' => [
+			'timeout' => 10,
+			'header' => "User-Agent: apimeteo-cron\r\n",
+		]]);
+		$body = @file_get_contents($url, false, $context);
+		if ($body === false) {
+			throw new \RuntimeException("Nepodarilo sa stiahnuť {$url}");
+		}
+		return $body;
+	}
 
 	private function shouldExit(): bool
 	{
@@ -743,11 +822,11 @@ final class CrontaskPresenter extends BasePresenter
 		$logger->write(Logger::INFO,  "Summary: done. {$this->processedBatches} batches, {$this->processedRecords} records in {$this->template->time} sec");
 	}
 
-	const RESIZE_X = 150;
-	const RESIZE_Y = 150;
-	const COLOR_THRESHOLD1 = 70;
-	const COLOR_THRESHOLD2 = 150;
-	const COUNT_THRESHOLD = 6;
+	public const RESIZE_X = 150;
+	public const RESIZE_Y = 150;
+	public const COLOR_THRESHOLD1 = 70;
+	public const COLOR_THRESHOLD2 = 150;
+	public const COUNT_THRESHOLD = 6;
 
 	/**
 	 * 0 = black
