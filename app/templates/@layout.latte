@@ -15,7 +15,7 @@
 		<div class="px-2 d-flex justify-content-between bg-primary-subtle">
 			<h1 n:block=title>Základná stránka pre API</h1>
 			<div class="pt-2"> 
-				<div class="badge text-primary text-bg-warning p-2">API Verzia {$api_version} | &copy; petak23</div>
+				<div class="badge text-primary text-bg-warning p-2">API Verzia {$api_version ?? '-'} | &copy; petak23</div>
 			</div>
 			<div class="pt-2" n:if="$user->isLoggedIn() && $user->isInRole('admin')">
 				<a n:href="Homepage:default" n:class="nav-link, $presenter->getAction() === 'default' ? active"
