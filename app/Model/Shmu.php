@@ -72,14 +72,14 @@ class Shmu extends Table
 	}
 
 	/**
-	 * Vrati zaznamy stanice za poslednych $hours hodin (od najstarsieho), cas vo formate d.m.Y H:i:s
+	 * Vrati zaznamy stanice za poslednych $hours hodin (od najnovšieho), cas vo formate d.m.Y H:i:s
 	 * @return array<int, array<string, mixed>>
 	 */
 	public function getLastHours(int $hours = 24): array
 	{
 		$from = (new DateTime())->modify("-{$hours} hour");
 		$out = [];
-		foreach ($this->findBy(['station_id' => self::STATION_ID, 'data_time >=' => $from])->order('data_time ASC') as $row) {
+		foreach ($this->findBy(['station_id' => self::STATION_ID, 'data_time >=' => $from])->order('data_time DESC') as $row) {
 			$rec = ['data_time' => $this->formatDateTimeValue($row->data_time)];
 			foreach (self::COLUMNS as $col) {
 				$rec[$col] = $row->$col;
