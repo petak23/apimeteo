@@ -12,13 +12,13 @@ use Nette\Utils\DateTime;
  *
  * Zdroj dat: SHMU, open data (https://opendata.shmu.sk), licencia CC BY 4.0
  *
- * Posledna zmena 20.12.2026
+ * Posledna zmena 21.12.2026
  *
  * @author     Ing. Peter VOJTECH ml. <petak23@gmail.com>
  * @copyright  Copyright (c) 2012 - 2026 Ing. Peter VOJTECH ml.
  * @license
  * @link       http://petak23.echo-msz.eu
- * @version    1.0.0
+ * @version    1.0.1
  */
 class Shmu extends Table
 {
@@ -27,6 +27,7 @@ class Shmu extends Table
 	/** Climatologicky indikativ (ind_kli) stanice Gánovce */
 	public const STATION_ID = 11952;
 	public const STATION_NAME = 'Gánovce';
+	public const STATION_ELEVATION = 700; //m.n.m.
 
 	/** Pocet dni, po ktorych sa zaznamy mazu (rok) */
 	public const RETENTION_DAYS = 365;
