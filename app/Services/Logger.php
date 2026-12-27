@@ -9,7 +9,7 @@ use Nette\Utils\DateTime;
 
 /**
  * Logger s denne rotovanými súbormi.
- * Last change 12.06.2026
+ * Last change 04.12.2026
  * 
  * @github     Forked from petrbrouzda/RatatoskrIoT
  * 
@@ -17,7 +17,7 @@ use Nette\Utils\DateTime;
  * @copyright  Copyright (c) 2021 - 2023 Ing. Peter VOJTECH ml.
  * @license
  * @link       http://petak23.echo-msz.eu
- * @version    1.0.1
+ * @version    1.0.2
  *
  * Možné je statické použitie:
  *      Logger::log( 'subor', Logger::ERROR , "Správa" ); 
@@ -49,7 +49,7 @@ class Logger
 		ERROR = 'ERR';
 
 	private string $fileName;
-	private ?string $context;
+	private string $context;
 
 	private static function convertToString( string|array $msg ): string
 	{
@@ -82,7 +82,7 @@ class Logger
 	/**
 	 * Summary of __construct
 	 * @param string $fileName názov súboru bez prípony a dátumu, napr. "cron" pre log/cron.YYYY-MM-DD.txt
-	 * @param mixed $context nepovinný kontext, ktorý sa bude pridávať ku každej správe, napr. "user1",
+	 * @param ?string $context nepovinný kontext, ktorý sa bude pridávať ku každej správe, napr. "user1",
 	 */
 	public function __construct( string $fileName, ?string $context = null )
 	{

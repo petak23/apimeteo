@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Model;
 
 use Nette;
@@ -34,6 +36,13 @@ class PV_Sensors extends Table
 		$this->user = $user;
 	}
 
+	/** Email prihláseného užívateľa z dát identity (pre audit log), alebo null. */
+	private function identityEmail(): mixed
+	{
+		$identity = $this->user->getIdentity();
+		return $identity instanceof Nette\Security\SimpleIdentity ? ($identity->getData()['email'] ?? null) : null;
+	}
+
 	public function getDeviceSensors(int $deviceId, int $monitoring = 0, string $order = 'id ASC'): Selection
 	{
 		$sensors = $this->findBy(['device_id' => $deviceId])->order($order);
@@ -64,7 +73,7 @@ class PV_Sensors extends Table
 		if ($sensor === null && $return_as_array) {
 			return ['status' => 404, 'message' => 'Sensor s id ' . $sensorId . ' sa nenašiel.'];
 		}
-		if ($return_as_array && $sensor) {
+		if ($return_as_array) {
 			$out = $sensor->toArray();
 
 			//dumpe($sensor, $out);
@@ -186,7 +195,7 @@ class PV_Sensors extends Table
 			return ["status" => 401, "message" => "Pre prístup k tomuto senzoru sa musíte prihlásiť!", 'sensor' => null];
 		} elseif ($this->user->id != $sensor['user_id']) {
 			Logger::log('audit', Logger::ERROR,
-				sprintf("Užívateľ #%s (%s) sa pokúšal o prístup k senzoru #%s, ktorý patrí užívateľovi #%s", $this->user->id, $this->user->getIdentity()->email, $id, $sensor['user_id']));
+				sprintf("Užívateľ #%s (%s) sa pokúšal o prístup k senzoru #%s, ktorý patrí užívateľovi #%s", $this->user->id, $this->identityEmail(), $id, $sensor['user_id']));
 			$this->user->logout(true);
 			return ["status" => 500, "message" => "K tomuto senzoru nemáte oprávnený prístup!", 'sensor' => null];
 		} else {

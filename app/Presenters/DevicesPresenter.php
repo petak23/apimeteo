@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Presenters;
 
 use App\Model;
@@ -7,6 +9,7 @@ use App\Model\PV_Updates;
 use App\Services;
 use Nette\Database;
 use Nette\Http\FileUpload;
+use Nette\Schema\Expect;
 use Nette\Utils\DateTime;
 use Nette\Utils\Strings;
 
@@ -48,7 +51,24 @@ class DevicesPresenter extends BasePresenter
 
 	public function actionDefault(): void
 	{
-		$this->sendJson($this->devices->getDevicesUser($this->user->id));
+		$out = $this->devices->getDevicesUser($this->user->id);
+
+		// data je null, ak užívateľ nemá žiadne zariadenie
+		$sensorIds = [];
+		foreach ($out['data'] ?? [] as $device) {
+			$sensorIds = array_merge($sensorIds, array_column($device['sensors'] ?? [], 'id'));
+		}
+		// jeden dotaz pre senzory všetkých zariadení
+		$minMax = $this->measures->getTodayMinMax($sensorIds);
+		foreach ($out['data'] ?? [] as $id => $device) {
+			foreach ($device['sensors'] ?? [] as $k => $sensor) {
+				$out['data'][$id]['sensors'][$k]['minmax_today'] = $minMax[$sensor['id']] ?? null;
+			}
+			// passphrase a tokeny sa v zozname nevracajú (len v detaile Devices:device)
+			$out['data'][$id] = $this->devices->withoutSecrets($out['data'][$id]);
+		}
+
+		$this->sendJson($out);
 	}
 	/**
 	 * Vráti cez sendJson informácie o jednom zariadení
@@ -87,10 +107,19 @@ class DevicesPresenter extends BasePresenter
 					}
 				}
 
+				$minMax = $this->measures->getTodayMinMax(array_column($dd['sensors'], 'id'));
+				foreach ($dd['sensors'] as $k => $sensor) {
+					$dd['sensors'][$k]['minmax_today'] = $minMax[$sensor['id']] ?? null;
+				}
+
 				$device['data'] = array_merge($dd, [
 					'jsonUrl'		=> $this->link('//:Json:data', ['token' => $dd['json_token'], 'id' => $dd['id']]),
 					'jsonUrl2'	=> $this->link('//:Json:meteo', ['token' => $dd['json_token'], 'id' => $dd['id'], 'temp' => 'MENO_TEMP_SENZORU', 'rain' => 'MENO_RAIN_SENZORU']),
-					'blobUrl'		=> $this->link('//:Gallery:show', ['token' => $dd['blob_token'], 'id' => $dd['id']]),
+					// 04.12.2026 (todo_2026-11-28.md, bod 15): bez blob_token sa odkaz do galérie nedá vytvoriť
+					// (token je povinný parameter Gallery:show) → null namiesto chyby „Invalid link“
+					'blobUrl'		=> $dd['blob_token'] !== null && $dd['blob_token'] !== ''
+						? $this->link('//:Gallery:show', ['token' => $dd['blob_token'], 'id' => $dd['id']])
+						: null,
 					'url'				=> /*$this->link('//:Ra:')*/ $this->template->baseUrl . '/ra',
 					'name_no_prefix' => $name_no_prefix,
 					'passphrase' => $pp,
@@ -116,6 +145,7 @@ class DevicesPresenter extends BasePresenter
 		if ($device['status'] == 200) {
 			$dd = $device['data'];
 			$se = [];
+			$minMax = $this->measures->getTodayMinMax(array_column($dd['sensors'], 'id'));
 			foreach ($dd['sensors'] as $sensor) {
 				$sumdata = $this->sumdata->getOneDay($sensor['id'], 'rec_date DESC, rec_hour DESC', 24, true);
 				//dump($sensor);
@@ -126,7 +156,8 @@ class DevicesPresenter extends BasePresenter
 					'last_data_time' => $sensor['last_data_time'],
 					'last_out_value' => $sensor['last_out_value'],
 					'sumdata' => $sumdata,
-					'sumdata_day' => $this->sumdata->getOneDaySum($sensor['id'])
+					'sumdata_day' => $this->sumdata->getOneDaySum($sensor['id']),
+					'minmax_today' => $minMax[$sensor['id']] ?? null
 				];
 			}
 			//dumpe($se);
@@ -158,15 +189,26 @@ class DevicesPresenter extends BasePresenter
 	 * Prázdna passphrase pri úprave znamená "nemeniť". */
 	public function actionEdit(int $id) : void {
 		
-		$_post = json_decode(file_get_contents("php://input"), true);
-		
-		if (!is_array($_post) || !isset($_post['name']) || !is_string($_post['name']) || trim($_post['name']) === '') {
+		// 04.12.2026 (todo_2026-11-28.md, bod 10): validácia cez Nette\Schema namiesto ručných kontrol.
+		// name je povinný neprázdny reťazec, ostatné polia EDIT_FIELDS nepovinné skalárne hodnoty alebo null.
+		// passphrase zostáva mixed: hodnota, ktorá nie je reťazec, sa ako predtým ignoruje (pozri nižšie).
+		// Nepovolené kľúče schéma prepustí a odfiltruje ich array_intersect_key; skipDefaults = chýbajúce polia sa nemenia.
+		// Pri chybe rovnaká odpoveď ako predtým (status 404).
+		$fields = [
+			'name' => Expect::string()->assert(fn(string $s): bool => trim($s) !== '', 'neprázdny názov')->required(),
+			'passphrase' => Expect::mixed(),
+		];
+		foreach (array_diff(self::EDIT_FIELDS, array_keys($fields)) as $field) {
+			$fields[$field] = Expect::scalar()->nullable();
+		}
+		$_post = $this->readJsonBody(Expect::structure($fields)->otherItems()->skipDefaults()->castTo('array'));
+		if ($_post === null) {
 			$this->sendJson(["status" => 404, "message" => "Nekorektné alebo chýbajúce data z formuláru"]);
 		}
 
 		$name = trim($_post['name']);
 		$values = array_intersect_key($_post, array_flip(self::EDIT_FIELDS));
-		$values['name'] = $this->user->getIdentity()->prefix . ":" . $name;
+		$values['name'] = $this->identityData('prefix') . ":" . $name;
 		$values['user_id'] = $this->user->id;
 
 		$passphrase = isset($_post['passphrase']) && is_string($_post['passphrase']) ? $_post['passphrase'] : '';
@@ -183,7 +225,7 @@ class DevicesPresenter extends BasePresenter
 				$out = ["status" => 404, "message" => "Zariadenie sa nenašlo"];
 			} else if ($this->user->id != $device->user_id) {
 				Services\Logger::log( 'audit', Services\Logger::ERROR , 
-					sprintf("Užívateľ #%s (%s) zkúsil editovať zariadenie #%s patriace užívateľovi #%s", $this->user->id, $this->user->getIdentity()->email, $id, $device->user_id));
+					sprintf("Užívateľ #%s (%s) zkúsil editovať zariadenie #%s patriace užívateľovi #%s", $this->user->id, $this->identityData('email'), $id, $device->user_id));
 				$this->user->logout(true);
 				$out = ["status" => 500, "message" => "K tomuto zariadeniu nemáte oprávnený prístup!"];
 			} else {
@@ -199,7 +241,7 @@ class DevicesPresenter extends BasePresenter
 				$this->sendJson(["status" => 400, "message" => "Pri vytváraní zariadenia je passphrase povinná."]);
 			}
 			try {
-				$new_device = $this->devices->createDevice( $values , true );
+				$new_device = $this->devices->withoutSecrets($this->devices->createDevice( $values , true ));
 				$out = ["status" => 200, "message" => "Zariadenie bolo vytvorené.", "device" => $new_device];
 			} catch (Database\UniqueConstraintViolationException  $e) {
 				$out = ["status" => 500, 
@@ -241,7 +283,7 @@ class DevicesPresenter extends BasePresenter
 			Services\Logger::log(
 				'audit',
 				Services\Logger::ERROR,
-				sprintf("Užívateľ #%s (%s) zkúsil editovať aktualizáciu zariadenia patriace užívateľovi #%s", $this->user->id, $this->user->getIdentity()->email, $device->attrs['user_id'])
+				sprintf("Užívateľ #%s (%s) zkúsil editovať aktualizáciu zariadenia patriace užívateľovi #%s", $this->user->id, $this->identityData('email'), $device->attrs['user_id'])
 			);
 			$this->user->logout(true);
 			$out = ["status" => 500, "message" => "K tomuto zariadeniu nemáte oprávnený prístup!"];

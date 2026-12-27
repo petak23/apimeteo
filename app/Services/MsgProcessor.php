@@ -48,7 +48,7 @@ class MsgProcessor
 
 	/**
 	 * Spracuje jeden request; ten ale môže obsahovať viacej správ.
-	 * @var array $msgTotal = [<last_measure>, <sensors>, <uptime>]
+	 * array $msgTotal = [<last_measure>, <sensors>, <uptime>]
 	 * Formát dát ako pole:
 	 *  ["id", "raw_value", "id_sensor_classes", "id_value_types", "preprocess_factor"]
 	 */

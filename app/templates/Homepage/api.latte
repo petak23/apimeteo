@@ -1,0 +1,421 @@
+{* Podrobný popis API. Obsah je prevzatý z api.md – pri zmene API treba upraviť oba súbory. *}
+{block content}
+<div class="px-2 pb-3">
+
+{syntax off}
+<p>Verzia API: <code>2026-11-25</code> (<code>BasePresenter::$api_version</code>).<br>
+Produkčná adresa: <code>https://apimeteo.echo-msz.eu/</code>. Všetky cesty nižšie sú relatívne k nej.</p>
+<p>Obsah: <a href="#spoločné-pravidlá">Spoločné pravidlá</a> · <a href="#prehľad-volaní">Prehľad</a> · <a href="#užívatelia">Užívatelia</a> · <a href="#zariadenia">Zariadenia</a> · <a href="#senzory">Senzory</a> · <a href="#jednotky">Jednotky</a> · <a href="#pohľady-definície-grafov">Pohľady</a> · <a href="#grafy">Grafy</a> · <a href="#verejné-json-s-tokenom">Verejné JSON</a> · <a href="#komunikácia-so-zariadeniami-firmvér">Komunikácia so zariadeniami</a> · <a href="#ostatné-a-interné-volania">Ostatné</a>{/syntax}{if $user->isLoggedIn() && $user->isInRole('admin')} · <a href="#známe-problémy">Známe problémy</a>{/if}{syntax off}</p>
+<h2 id="spoločné-pravidlá" class="mt-4">Spoločné pravidlá</h2>
+<h3 id="prihlásenie-a-roly" class="mt-4">Prihlásenie a roly</h3>
+<ul>
+	<li>Prihlásenie drží <strong>session cookie</strong> (Nette, platnosť 30 dní). Z prehliadača treba posielať <code>credentials: 'include'</code>. Hlavička <code>Authorization</code> sa na prihlásenie nepoužíva.</li>
+	<li>Roly (každá dedí od predchádzajúcej): <code>guest</code> → <code>register</code> → <code>active</code> → <code>admin</code>.</li>
+	<li>Oprávnenia (ACL) sú v databáze. Stĺpec „Prístup“ vychádza zo snímky <code>sql/d264787_iot.sql.gz</code>, produkčná databáza sa môže líšiť.</li>
+</ul>
+<h3 id="cors" class="mt-4">CORS</h3>
+<ul>
+	<li>Povolený origin: <code>https://vuemeteo.echo-msz.eu</code>, pri behu na localhoste <code>http://localhost:5173</code>.</li>
+	<li>Metódy <code>GET, POST, OPTIONS</code>, hlavičky <code>Content-Type, Authorization</code>, credentials povolené.</li>
+	<li><code>OPTIONS</code> vracia <code>204</code>.</li>
+</ul>
+<h3 id="požiadavky-a-odpovede" class="mt-4">Požiadavky a odpovede</h3>
+<ul>
+	<li>Server HTTP metódu nekontroluje. Uvedená metóda je odporúčaná.</li>
+	<li>Vstupné dáta sa posielajú ako JSON v tele požiadavky (výnimka: nahratie OTA súboru).</li>
+	<li><strong>Chyby väčšinou prichádzajú s HTTP 200</strong> a stavom v poli <code>status</code> v tele. Skutočný HTTP kód nastavujú <code>comm/login</code>, <code>comm/datajson</code> a <code>comm/update</code>.</li>
+	<li>Pri úspechu niektoré volania <code>status</code> neposielajú (zoznam užívateľov, merania, nastavenia).</li>
+</ul>
+<p>Zamietnutie cez ACL (platí pre všetky volania):</p>
+<pre class="bg-light border rounded p-2"><code>{ "status": 401, "reason": "not_logged_in", "message": "..." }
+{ "status": 403, "reason": "no_permission", "message": "..." }</code></pre>
+<p><strong>Cudzí objekt:</strong> pri pokuse o prístup k cudziemu zariadeniu alebo senzoru sa pokus zaloguje, užívateľ je <strong>odhlásený</strong> a vráti sa <code>status: 500</code>.</p>
+<h3 id="dátum-a-čas" class="mt-4">Dátum a čas</h3>
+<p>Časová zóna je <code>Europe/Prague</code>. Formát závisí od volania:</p>
+<div class="table-responsive"><table class="table table-sm table-bordered table-striped">
+<thead><tr><th>Kde</th><th>Formát</th></tr></thead>
+<tbody>
+<tr><td>Firmvér, údaje zariadení a senzorov, zoznam užívateľov, OTA</td><td><code>d.m.Y H:i:s</code></td></tr>
+<tr><td>Surové záznamy z DB (<code>sensor/{id}</code>, <code>sensor/last/{id}</code>, <code>sensors/measures/{id}</code>, pole <code>sensor</code> v štatistike a grafe)</td><td>ISO 8601, napr. <code>2026-01-02T03:04:05+01:00</code></td></tr>
+<tr><td>Parameter <code>dateFrom</code> pri grafoch</td><td><code>Y-m-d</code></td></tr>
+<tr><td><code>sumdata</code></td><td><code>rec_date</code>: <code>d.m.Y</code>, <code>min_time</code>/<code>max_time</code>: <code>HH:MM</code></td></tr>
+</tbody></table></div>
+<p>Výnimky v údajoch zariadení a senzorov, ktoré prichádzajú v ISO 8601: <code>last_bad_login</code>, <code>warn_max_fired</code>, <code>warn_min_fired</code> a celý objekt <code>device</code> po vytvorení zariadenia.</p>
+<h2 id="prehľad-volaní" class="mt-4">Prehľad volaní</h2>
+<p>„vlastník“ = prihlásený užívateľ, ktorému objekt patrí.</p>
+<div class="table-responsive"><table class="table table-sm table-bordered table-striped">
+<thead><tr><th>Metóda</th><th>Cesta</th><th>Presenter:akcia</th><th>Prístup</th></tr></thead>
+<tbody>
+<tr><td>POST</td><td><code>login</code></td><td><code>Users:logIn</code></td><td>všetci</td></tr>
+<tr><td>GET</td><td><code>logout</code></td><td><code>Users:logOut</code></td><td>všetci</td></tr>
+<tr><td>GET</td><td><code>user</code>, <code>user/user/{id}</code></td><td><code>Users:user</code></td><td>prihlásený; cudzie <code>id</code> len admin</td></tr>
+<tr><td>GET</td><td><code>users</code></td><td><code>Users:default</code></td><td><strong>len admin</strong></td></tr>
+<tr><td>POST</td><td><code>user/save/{id}</code></td><td><code>Users:save</code></td><td><code>active</code>+ vlastný profil, admin všetky</td></tr>
+<tr><td>POST</td><td><code>user/passwordchange/{id}</code></td><td><code>Users:passwordChange</code></td><td><code>active</code>+ vlastné heslo, admin všetky</td></tr>
+<tr><td>GET</td><td><code>devices</code></td><td><code>Devices:default</code></td><td><code>active</code>+ (vlastné)</td></tr>
+<tr><td>GET</td><td><code>device/{id}</code></td><td><code>Devices:device</code></td><td><code>active</code>+, vlastník</td></tr>
+<tr><td>GET</td><td><code>devices/deviceone</code></td><td><code>Devices:deviceone</code></td><td>verejné</td></tr>
+<tr><td>POST</td><td><code>devices/edit/{id}</code></td><td><code>Devices:edit</code></td><td><code>active</code>+, vlastník</td></tr>
+<tr><td>POST</td><td><code>devices/update/{id}</code></td><td><code>Devices:update</code></td><td><code>active</code>+, vlastník</td></tr>
+<tr><td>GET</td><td><code>sensors/{deviceId}</code></td><td><code>Sensors:sensors</code></td><td>vlastník</td></tr>
+<tr><td>GET</td><td><code>sensor/{id}</code></td><td><code>Sensors:sensor</code></td><td>vlastník</td></tr>
+<tr><td>GET</td><td><code>sensors/measures/{id}</code></td><td><code>Sensors:measures</code></td><td>vlastník</td></tr>
+<tr><td>GET</td><td><code>sensor/last/{id}</code></td><td><code>Sensors:measureslast</code></td><td>vlastník; senzory zariadenia 1 verejne</td></tr>
+<tr><td>GET</td><td><code>sensorstat/{id}</code></td><td><code>Sensors:sensorstat</code></td><td>vlastník</td></tr>
+<tr><td>POST</td><td><code>sensor/edit/{id}</code></td><td><code>Sensors:sensoredit</code></td><td>vlastník</td></tr>
+<tr><td>POST</td><td><code>sensor/delete/{id}</code></td><td><code>Sensors:sensordelete</code></td><td>vlastník</td></tr>
+<tr><td>POST</td><td><code>sensors/edit/{deviceId}</code></td><td><code>Sensors:edit</code> → <code>Devices:edit</code></td><td>ako <code>devices/edit</code></td></tr>
+<tr><td>GET</td><td><code>units</code>, <code>units/default/1</code></td><td><code>Units:default</code></td><td>verejné</td></tr>
+<tr><td>POST</td><td><code>units/save/{id}</code></td><td><code>Units:save</code></td><td>admin</td></tr>
+<tr><td>POST</td><td><code>units/delete/{id}</code></td><td><code>Units:delete</code></td><td>admin</td></tr>
+<tr><td>GET</td><td><code>views</code></td><td><code>View:views</code></td><td><code>active</code>+</td></tr>
+<tr><td>POST</td><td><code>views/edit/{id}</code></td><td><code>View:edit</code></td><td><code>active</code>+, vlastník</td></tr>
+<tr><td>GET</td><td><code>chart/sensor/{id}</code></td><td><code>Chart:sensor</code></td><td>vlastník</td></tr>
+<tr><td>GET</td><td><code>chart/sensorchart/{id}</code></td><td><code>Chart:sensorchart</code></td><td>vlastník (PNG)</td></tr>
+<tr><td>GET</td><td><code>chart/{typ}/{viewId}</code></td><td><code>Chart:*</code></td><td>token pohľadu (PNG)</td></tr>
+<tr><td>GET</td><td><code>chart/view/{viewId}</code></td><td><code>Chart:view</code></td><td>token pohľadu (nefunkčné)</td></tr>
+<tr><td>GET</td><td><code>json</code></td><td><code>Json:default</code></td><td>verejné</td></tr>
+<tr><td>GET</td><td><code>json/data/{id}/{token}</code></td><td><code>Json:data</code></td><td><code>json_token</code></td></tr>
+<tr><td>GET</td><td><code>json/meteo/{id}/{token}</code></td><td><code>Json:meteo</code></td><td><code>json_token</code></td></tr>
+<tr><td>POST</td><td><code>comm</code></td><td><code>Comm:default</code></td><td>verejné (test)</td></tr>
+<tr><td>POST</td><td><code>comm/login</code></td><td><code>Comm:login</code></td><td>podpis zariadenia</td></tr>
+<tr><td>POST</td><td><code>comm/datajson</code></td><td><code>Comm:datajson</code></td><td>session zariadenia</td></tr>
+<tr><td>GET</td><td><code>comm/update/{updateId}</code></td><td><code>Comm:update</code></td><td>session zariadenia</td></tr>
+<tr><td>GET</td><td><code>homepage/myappsettings</code></td><td><code>Homepage:myAppSettings</code></td><td>verejné</td></tr>
+<tr><td>GET</td><td><code>/</code></td><td><code>Homepage:default</code></td><td>prihlásený (HTML); hosť dostane 500</td></tr>
+<tr><td>GET</td><td><code>monitor/show/{token}/{userId}/</code></td><td><code>Monitor:show</code></td><td><code>monitoring_token</code> (HTML)</td></tr>
+<tr><td>GET</td><td><code>gallery/show/{deviceId}</code>, <code>gallery/blob/{deviceId}</code></td><td><code>Gallery:*</code></td><td><code>blob_token</code> (nefunkčné)</td></tr>
+<tr><td>GET</td><td><code>cron</code>, <code>crontask/export</code></td><td><code>Crontask:*</code></td><td>povolené IP (HTML)</td></tr>
+</tbody></table></div>
+<p>Funkčné sú aj alternatívne tvary: <code>devices/device/{id}</code>, <code>device/{id}/{akcia}</code>, <code>unit/save/{id}</code>, <code>unit/delete/{id}</code>, <code>users/save/{id}</code>.</p>
+<hr>
+<h2 id="užívatelia" class="mt-4">Užívatelia</h2>
+<h3 id="post-login" class="mt-4"><code>POST login</code></h3>
+<pre class="bg-light border rounded p-2"><code>{ "email": "user@example.com", "password": "..." }</code></pre>
+<p>Heslo musí mať aspoň 6 znakov. Pri úspechu vracia rovnakú odpoveď ako <code>GET user</code> a nastaví cookie.</p>
+<div class="table-responsive"><table class="table table-sm table-bordered table-striped">
+<thead><tr><th><code>status</code></th><th>Význam</th></tr></thead>
+<tbody>
+<tr><td>403</td><td>Registrácia nie je dokončená</td></tr>
+<tr><td>500</td><td>Chybný tvar emailu, krátke heslo alebo nesprávne prihlasovacie údaje (aj zablokovaný účet)</td></tr>
+</tbody></table></div>
+<p>Po zlom hesle sa účet dočasne blokuje: 2ⁿ sekúnd, najviac 900 s.</p>
+<h3 id="get-logout" class="mt-4"><code>GET logout</code></h3>
+<p>Odpoveď: <code>{ "status": 200, "message": "...", "user": null, "token": null, "permission": null }</code></p>
+<h3 id="get-user--get-useruserid" class="mt-4"><code>GET user</code> · <code>GET user/user/{id}</code></h3>
+<p>Bez <code>id</code> vracia prihláseného užívateľa. Iné <code>id</code> platí len pre admina, ostatným sa vráti ich vlastný profil.</p>
+<pre class="bg-light border rounded p-2"><code>{
+  "status": 200,
+  "message": "",
+  "user": { "id": 0, "username": "", "email": "", "prefix": "", "id_user_roles": 0, "monitoring_token": "", "monitoringUrl": "" },
+  "token": "...",
+  "permission": []
+}</code></pre>
+<p><code>user</code> obsahuje aj ďalšie stĺpce účtu: <code>id_lang</code>, <code>id_user_state</code>, retencie, údaje o posledných prihláseniach a chybách. Hash hesla sa nevracia.</p>
+<p>Chyby: <code>401</code> neprihlásený, <code>404</code> užívateľ neexistuje.</p>
+<h3 id="get-users" class="mt-4"><code>GET users</code></h3>
+<p>Len pre admina, ostatní dostanú <code>403</code> (<code>no_permission</code>). Pole objektov kľúčované <code>id</code> užívateľa, bez obalu <code>status</code>. Bez hashu hesla, resetovacích a registračných kódov a <code>comm_id</code>.</p>
+<h3 id="post-usersaveid" class="mt-4"><code>POST user/save/{id}</code></h3>
+<div class="table-responsive"><table class="table table-sm table-bordered table-striped">
+<thead><tr><th>Pole</th><th>Povinné</th><th>Kto smie meniť</th></tr></thead>
+<tbody>
+<tr><td><code>email</code></td><td>áno</td><td>každý (vlastný profil)</td></tr>
+<tr><td><code>monitoring_token</code>, <code>id_lang</code></td><td>nie</td><td>každý (vlastný profil)</td></tr>
+<tr><td><code>username</code>, <code>prefix</code>, <code>id_user_roles</code>, <code>id_user_state</code></td><td>nie</td><td>admin</td></tr>
+<tr><td><code>measures_retention</code>, <code>sumdata_retention</code>, <code>blob_retention</code></td><td>nie</td><td>admin</td></tr>
+</tbody></table></div>
+<p>Nepovolené polia sa ignorujú, chýbajúce sa nemenia. Odpoveď je rovnaká ako pri <code>GET user</code>.</p>
+<p>Chyby: <code>401</code>, <code>403</code> cudzí profil, <code>404</code>, <code>500</code> chybný email, <code>400</code> chybné dáta.</p>
+<h3 id="post-userpasswordchangeid" class="mt-4"><code>POST user/passwordchange/{id}</code></h3>
+<pre class="bg-light border rounded p-2"><code>{ "old_password": "...", "new_password": "..." }</code></pre>
+<p><code>old_password</code> je heslo užívateľa <code>{id}</code>, vyžaduje sa aj od admina. Odpoveď <code>{ "status": 200, "message": "Heslo bolo zmenené.", ... }</code>.</p>
+<p>Nové heslo musí mať aspoň 6 znakov.</p>
+<p>Chyby: <code>401</code>, <code>403</code>, <code>400</code> chýbajúce dáta alebo krátke nové heslo, <code>500</code> nesprávne staré heslo.</p>
+<hr>
+<h2 id="zariadenia" class="mt-4">Zariadenia</h2>
+<h3 id="get-devices" class="mt-4"><code>GET devices</code></h3>
+<pre class="bg-light border rounded p-2"><code>{ "status": 200, "message": "", "data": { "5": { "id": 5, "name": "&lt;prefix&gt;:&lt;meno&gt;", "sensors": [] } } }</code></pre>
+<p><code>data</code> je kľúčované <code>id</code> zariadenia, bez zariadení je <code>null</code>.</p>
+<p>Zariadenie obsahuje stĺpce tabuľky <code>devices</code> (<code>id</code>, <code>name</code>, <code>desc</code>, <code>user_id</code>, <code>monitoring</code>, <code>app_name</code>, <code>uptime</code>, <code>rssi</code>, <code>config_ver</code>, <code>config_data</code>, <code>first_login</code>, <code>last_login</code>, <code>last_bad_login</code>, <code>last_ip</code>) a navyše <code>uptime_readable</code>, <code>problem_mark</code>, <code>sensors</code>. <code>passphrase</code>, <code>json_token</code> a <code>blob_token</code> sa nevracajú.</p>
+<p>Každý senzor obsahuje stĺpce tabuľky <code>sensors</code> a navyše <code>value_unit</code>, <code>sensor_class</code>, <code>sumdata</code> (posledných 24 hodinových záznamov), <code>sumdata_day</code> (posledný denný súhrn alebo <code>null</code>), <code>minmax_today</code> (dnešné minimum a maximum <code>{ min_val, min_time, max_val, max_time }</code> alebo <code>null</code>, ak dnes nie sú merania).</p>
+<h3 id="get-deviceid" class="mt-4"><code>GET device/{id}</code></h3>
+<p>Detail ako vyššie, navyše:</p>
+<div class="table-responsive"><table class="table table-sm table-bordered table-striped">
+<thead><tr><th>Pole</th><th>Popis</th></tr></thead>
+<tbody>
+<tr><td><code>passphrase</code></td><td><strong>dešifrovaná</strong>, len pre vlastníka</td></tr>
+<tr><td><code>json_token</code>, <code>blob_token</code></td><td>tokeny zariadenia, len pre vlastníka</td></tr>
+<tr><td><code>name_no_prefix</code></td><td>názov bez prefixu</td></tr>
+<tr><td><code>jsonUrl</code>, <code>jsonUrl2</code></td><td>odkazy na verejné JSON</td></tr>
+<tr><td><code>blobUrl</code></td><td>odkaz na galériu alebo <code>null</code></td></tr>
+<tr><td><code>url</code></td><td>adresa pre zariadenie</td></tr>
+<tr><td><code>last_data_time</code></td><td>posledná aktivita</td></tr>
+<tr><td><code>updates</code></td><td>pole OTA (<code>id</code>, <code>fromVersion</code>, <code>fileHash</code>, <code>filename</code>, <code>inserted</code>, <code>downloaded</code>) alebo <code>null</code></td></tr>
+</tbody></table></div>
+<p>Chyby: <code>404</code> neexistuje, <code>500</code> cudzie zariadenie alebo chybná passphrase.</p>
+<h3 id="get-devicesdeviceone" class="mt-4"><code>GET devices/deviceone</code></h3>
+<p>Verejné údaje zariadenia s <code>id = 1</code>.</p>
+<pre class="bg-light border rounded p-2"><code>{
+  "status": 200,
+  "message": "",
+  "data": {
+    "1": {
+      "id": 1,
+      "name": "...",
+      "desc": "...",
+      "sensors": {
+        "&lt;sensorId&gt;": {
+          "value_unit": "", "name": "", "desc": "", "last_data_time": "", "last_out_value": 0,
+          "sumdata": [], "sumdata_day": null, "minmax_today": null
+        }
+      }
+    }
+  }
+}</code></pre>
+<h3 id="post-deviceseditid" class="mt-4"><code>POST devices/edit/{id}</code></h3>
+<p><code>id = 0</code> vytvorí zariadenie.</p>
+<div class="table-responsive"><table class="table table-sm table-bordered table-striped">
+<thead><tr><th>Pole</th><th>Povinné</th><th>Poznámka</th></tr></thead>
+<tbody>
+<tr><td><code>name</code></td><td>áno</td><td>bez prefixu, ten doplní server</td></tr>
+<tr><td><code>passphrase</code></td><td>pri vytvorení</td><td>pri úprave prázdna = nemeniť</td></tr>
+<tr><td><code>desc</code>, <code>monitoring</code>, <code>json_token</code>, <code>blob_token</code>, <code>config_ver</code>, <code>config_data</code></td><td>nie</td><td>chýbajúce sa nemenia</td></tr>
+</tbody></table></div>
+<p>Odpoveď <code>{ "status": 200, "message": "..." }</code>, pri vytvorení navyše <code>device</code> (záznam z DB bez <code>passphrase</code>, <code>json_token</code> a <code>blob_token</code>).</p>
+<p>Chyby: <code>404</code> chybné dáta alebo neexistuje, <code>400</code> chýba passphrase, <code>500</code> duplicitný názov alebo cudzie zariadenie.</p>
+<h3 id="post-devicesupdateid-ota-aktualizácie" class="mt-4"><code>POST devices/update/{id}</code> (OTA aktualizácie)</h3>
+<p><strong>Nahratie</strong> (<code>multipart/form-data</code>):</p>
+<div class="table-responsive"><table class="table table-sm table-bordered table-striped">
+<thead><tr><th>Pole</th><th>Popis</th></tr></thead>
+<tbody>
+<tr><td><code>fromVersion</code></td><td>povinné, najviac 200 znakov</td></tr>
+<tr><td><code>file</code></td><td>súbor firmvéru</td></tr>
+</tbody></table></div>
+<p>Odpoveď: <code>{ "status": 200, "message": "...", "data": { } }</code></p>
+<p><strong>Zmazanie</strong> (formulár, alebo JSON s hlavičkou <code>Content-Type: application/json</code>; bez nej sa JSON telo neprečíta):</p>
+<pre class="bg-light border rounded p-2"><code>{ "delete": true, "update_id": 12 }</code></pre>
+<p>Chyby: <code>404</code> zariadenie, <code>400</code> chybný vstup alebo zmazanie zlyhalo, <code>500</code> cudzie zariadenie alebo aktualizácia pre danú verziu už existuje.</p>
+<hr>
+<h2 id="senzory" class="mt-4">Senzory</h2>
+<h3 id="get-sensorsdeviceid" class="mt-4"><code>GET sensors/{deviceId}</code></h3>
+<p>Zariadenie so senzormi: <code>{ "status": 200, "data": { ... } }</code>, štruktúra ako položka v <code>GET devices</code> (bez <code>passphrase</code> a tokenov, bez <code>minmax_today</code>).<br>
+Chyby: <code>404</code>, <code>401</code>, <code>500</code> cudzie.</p>
+<h3 id="get-sensorid" class="mt-4"><code>GET sensor/{id}</code></h3>
+<pre class="bg-light border rounded p-2"><code>{ "status": 200, "message": "OK", "sensor": { "id": 0, "name": "", "dev_name": "", "dev_desc": "", "user_id": 0, "unit": "" } }</code></pre>
+<p><code>sensor</code> obsahuje všetky stĺpce tabuľky <code>sensors</code>. Chyby (<code>sensor: null</code>): <code>404</code>, <code>401</code>, <code>500</code> cudzí.</p>
+<p>Rovnaké chyby majú aj ostatné senzorové volania, ktoré overujú vlastníka.</p>
+<h3 id="get-sensorsmeasuresid" class="mt-4"><code>GET sensors/measures/{id}</code></h3>
+<p>Posledných 50 meraní, najnovšie prvé. Pole bez obalu:</p>
+<pre class="bg-light border rounded p-2"><code>[ { "id": 0, "sensor_id": 0, "data_time": "...", "server_time": "...", "s_value": 0, "session_id": 0, "remote_ip": "", "out_value": 0, "status": 0 } ]</code></pre>
+<h3 id="get-sensorlastid" class="mt-4"><code>GET sensor/last/{id}</code></h3>
+<p>Jeden záznam merania (rovnaké polia). Bez merania <code>{ "status": 404, "message": "..." }</code>.</p>
+<h3 id="get-sensorstatid" class="mt-4"><code>GET sensorstat/{id}</code></h3>
+<div class="table-responsive"><table class="table table-sm table-bordered table-striped">
+<thead><tr><th>Parameter (query)</th><th>Predvolené</th><th>Popis</th></tr></thead>
+<tbody>
+<tr><td><code>dateFrom</code></td><td>–</td><td><code>Y-m-d</code>; bez neho posledné 3 dni</td></tr>
+<tr><td><code>lenDays</code></td><td>7</td><td>dĺžka obdobia; bez <code>dateFrom</code> sa použije 3</td></tr>
+<tr><td><a href="#parametre-posunu-a-predvolieb">posun a predvoľby</a></td><td></td><td></td></tr>
+</tbody></table></div>
+<p><code>altYear</code> sa prijíma, ale v odpovedi je vždy <code>null</code>.</p>
+<p>Odpoveď: <code>status</code>, <code>allowCompare</code>, <code>id</code>, <code>dateFrom</code>, <code>lenDays</code>, <code>altYear</code>, <code>chW</code>, <code>chH</code>, <code>maxW</code>, <code>sensor</code>, <code>source1</code>, <code>isKompozit</code>, <code>isChart</code>, <code>measureStats</code> (<code>min_time</code>, <code>max_time</code>, <code>count</code>), <code>sumdataStats</code> (<code>min_date</code>, <code>max_date</code>, <code>count</code>), <code>sumdataCount</code>, <code>devices</code>, <code>years</code>, <code>items</code>, <code>name</code>, <code>desc</code>.</p>
+<p><code>mesicniSumarizace[rok][mesiac]</code> len pre niektoré triedy senzora:</p>
+<ul>
+	<li>trieda 1: <code>{ min, max, avg }</code></li>
+	<li>trieda 3: súčet za mesiac, plus <code>[rok]["celkem"]</code></li>
+</ul>
+<h3 id="post-sensoreditid" class="mt-4"><code>POST sensor/edit/{id}</code></h3>
+<p>Posielajú sa len menené polia:</p>
+<ul>
+	<li><code>name</code> (neprázdny; <strong>premenovanie preruší príjem dát</strong>, kým firmvér nepošle nové meno)</li>
+	<li><code>desc</code>, <code>order</code>, <code>id_value_types</code>, <code>msg_rate</code>, <code>display_nodata_interval</code>, <code>preprocess_data</code>, <code>preprocess_factor</code></li>
+	<li><code>warn_max</code>, <code>warn_max_after</code>, <code>warn_max_val</code>, <code>warn_max_val_off</code>, <code>warn_max_text</code></li>
+	<li><code>warn_min</code>, <code>warn_min_after</code>, <code>warn_min_val</code>, <code>warn_min_val_off</code>, <code>warn_min_text</code></li>
+</ul>
+<p>Odpoveď ako <code>GET sensor/{id}</code>.<br>
+Chyby: <code>404</code> chybné dáta alebo neexistuje, <code>401</code>, <code>500</code>.</p>
+<h3 id="post-sensordeleteid" class="mt-4"><code>POST sensor/delete/{id}</code></h3>
+<p>Zmaže senzor, jeho merania, súhrny, notifikácie <strong>a celé grafy (pohľady), ktoré ho obsahujú</strong>.<br>
+Odpoveď: <code>{ "status": 200, "message": "Senzor bol vymazaný." }</code></p>
+<h3 id="triedy-senzorov-id_sensor_classes" class="mt-4">Triedy senzorov (<code>id_sensor_classes</code>)</h3>
+<div class="table-responsive"><table class="table table-sm table-bordered table-striped">
+<thead><tr><th>ID</th><th>Názov</th><th>Poznámka</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>CONTINUOUS_MINMAXAVG</code></td><td>spojitá hodnota so súhrnmi</td></tr>
+<tr><td>2</td><td><code>CONTINUOUS</code></td><td>spojitá hodnota</td></tr>
+<tr><td>3</td><td><code>IMPULSE_SUM</code></td><td>príjem dát zatiaľ nie je podporovaný</td></tr>
+<tr><td>4</td><td><code>RAIN_SUM</code></td><td>súčet zrážok</td></tr>
+</tbody></table></div>
+<hr>
+<h2 id="jednotky" class="mt-4">Jednotky</h2>
+<div class="table-responsive"><table class="table table-sm table-bordered table-striped">
+<thead><tr><th>Volanie</th><th>Odpoveď</th></tr></thead>
+<tbody>
+<tr><td><code>GET units</code></td><td><code>{ "status": 200, "data": { "&lt;id&gt;": "&lt;unit&gt;" } }</code></td></tr>
+<tr><td><code>GET units/default/1</code></td><td><code>{ "status": 200, "data": { "&lt;id&gt;": { "id", "unit", "description" } } }</code></td></tr>
+</tbody></table></div>
+<h3 id="post-unitssaveid" class="mt-4"><code>POST units/save/{id}</code></h3>
+<pre class="bg-light border rounded p-2"><code>{ "unit": "°C", "description": "Teplota" }</code></pre>
+<p><code>id = 0</code> pridá novú jednotku. Odpoveď: <code>message</code>, <code>status</code>, <code>data</code> (úplný zoznam).<br>
+Chyby: <code>401</code>, <code>403</code>, <code>400</code> prázdne dáta, <code>404</code>, <code>500</code>.</p>
+<h3 id="post-unitsdeleteid" class="mt-4"><code>POST units/delete/{id}</code></h3>
+<p>Odpoveď ako pri uložení. Chyby: <code>401</code>, <code>403</code>, <code>500</code>.</p>
+<hr>
+<h2 id="pohľady-definície-grafov" class="mt-4">Pohľady (definície grafov)</h2>
+<h3 id="get-views" class="mt-4"><code>GET views</code></h3>
+<pre class="bg-light border rounded p-2"><code>{ "status": 200, "data": { "views": {}, "tokens": {}, "tokenView": {}, "sensors": {} } }</code></pre>
+<ul>
+	<li><code>views</code> – pohľady kľúčované <code>id</code>, s položkami <code>items</code></li>
+	<li><code>tokens</code> – použité tokeny</li>
+	<li><code>tokenView</code> – pohľady zoskupené podľa tokenu</li>
+	<li><code>sensors</code> – všetky senzory užívateľa</li>
+</ul>
+<h3 id="post-viewseditid" class="mt-4"><code>POST views/edit/{id}</code></h3>
+<p>Bez <code>id</code> (alebo <code>0</code>) vytvorí nový pohľad. Polia: <code>name</code>, <code>vdesc</code>, <code>token</code>, <code>vorder</code>, <code>render</code>, <code>allow_compare</code>, <code>app_name</code>.</p>
+<p>Odpoveď: <code>{ "status": 200, "message": "Graf sa uložil." }</code><br>
+Chyby: <code>401</code>, <code>400</code> chýbajúce dáta, <code>403</code> pohľad neexistuje alebo je cudzí.</p>
+<p>Mazanie pohľadov a úprava ich položiek v API nie sú.</p>
+<hr>
+<h2 id="grafy" class="mt-4">Grafy</h2>
+<h3 id="parametre-posunu-a-predvolieb" class="mt-4">Parametre posunu a predvolieb</h3>
+<p>Platia pre <code>sensorstat</code>, <code>chart/sensor</code> a <code>chart/view</code>. Aktivujú sa ľubovoľnou neprázdnou hodnotou, napr. <code>?plus=1</code>.</p>
+<div class="table-responsive"><table class="table table-sm table-bordered table-striped">
+<thead><tr><th>Parametre</th><th>Účinok</th></tr></thead>
+<tbody>
+<tr><td><code>plus</code>, <code>minus</code></td><td>posun o <code>lenDays</code></td></tr>
+<tr><td><code>plusMon</code>, <code>minusMon</code>, <code>plusYear</code>, <code>minusYear</code></td><td>posun o mesiac alebo rok</td></tr>
+<tr><td><code>altplus</code>, <code>altminus</code></td><td>zmena porovnávacieho roka</td></tr>
+<tr><td><code>currentday</code>, <code>current</code>, <code>currentweek</code>, <code>currentmonth</code>, <code>currentyear</code></td><td>posledný 1 / 3 / 8 / 31 dní, aktuálny rok</td></tr>
+</tbody></table></div>
+<h3 id="get-chartsensorid" class="mt-4"><code>GET chart/sensor/{id}</code></h3>
+<p>JSON s podkladmi pre graf. Parametre: <code>dateFrom</code>, <code>lenDays</code> (7), <code>altYear</code>, posun a predvoľby.</p>
+<p>Odpoveď: <code>status</code>, <code>allowCompare</code>, <code>id</code>, <code>dateFrom</code>, <code>lenDays</code>, <code>altYear</code>, <code>chW</code>, <code>chH</code>, <code>maxW</code>, <code>sensor</code>, <code>source1</code>, <code>isKompozit</code>, <code>devices</code>, <code>years</code>, <code>isChart</code>, <code>items</code>, <code>name</code>, <code>desc</code>.</p>
+<h3 id="get-chartsensorchartid" class="mt-4"><code>GET chart/sensorchart/{id}</code></h3>
+<p>PNG graf jedného senzora.</p>
+<p><code>?dateFrom=2026-01-01&amp;lenDays=7[&amp;altYear=2025]</code> – <code>dateFrom</code> a <code>lenDays</code> sú povinné.</p>
+<h3 id="obrázky-pohľadu-png" class="mt-4">Obrázky pohľadu (PNG)</h3>
+<p><code>GET chart/{typ}/{viewId}?token=&lt;token&gt;&amp;dateFrom=&lt;Y-m-d&gt;&amp;lenDays=&lt;dni&gt;[&amp;altYear=&lt;rok&gt;]</code></p>
+<p><code>token</code>, <code>dateFrom</code> a <code>lenDays</code> musia byť v URL. Prázdne <code>dateFrom</code> znamená pred 3 dňami, <code>lenDays=0</code> znamená 3.</p>
+<div class="table-responsive"><table class="table table-sm table-bordered table-striped">
+<thead><tr><th><code>{typ}</code></th><th>Graf</th></tr></thead>
+<tbody>
+<tr><td><code>chart</code></td><td>čiarový</td></tr>
+<tr><td><code>line</code></td><td>vodorovné čiary (smer vetra)</td></tr>
+<tr><td><code>bar</code></td><td>stĺpcový (zrážky)</td></tr>
+<tr><td><code>coverage</code></td><td>pokrytie dát po rokoch</td></tr>
+<tr><td><code>avgtemp</code></td><td>priemerná teplota</td></tr>
+<tr><td><code>avgyears0</code></td><td>porovnanie rokov – denný priemer</td></tr>
+<tr><td><code>avgyears1</code></td><td>porovnanie rokov – denné minimum</td></tr>
+</tbody></table></div>
+<hr>
+<h2 id="verejné-json-s-tokenom" class="mt-4">Verejné JSON (s tokenom)</h2>
+<p>Token je <code>json_token</code> zariadenia. Hotové odkazy vracia <code>GET device/{id}</code>.</p>
+<h3 id="get-json" class="mt-4"><code>GET json</code></h3>
+<p>Popis API: <code>{ "status": "200", "message": "JSON API", "data": { "baseUrl", "data_link", "meteo_link" } }</code></p>
+<p>Správny tvar odkazov je <code>json/data/{id}/{token}</code>.</p>
+<h3 id="get-jsondataidtoken" class="mt-4"><code>GET json/data/{id}/{token}</code></h3>
+<pre class="bg-light border rounded p-2"><code>{
+  "status": "200",
+  "message": "OK",
+  "data": { "device_id": 0, "device_name": "", "device_desc": "", "sensors": [] }
+}</code></pre>
+<p>Každý senzor má navyše <code>status</code>: <code>OK</code>, <code>too_old_msg</code> alebo <code>not_yet_connected</code>.</p>
+<h3 id="get-jsonmeteoidtokentempmenorainmeno" class="mt-4"><code>GET json/meteo/{id}/{token}?temp={meno}&amp;rain={meno}</code></h3>
+<p><code>temp</code> a <code>rain</code> sú názvy senzorov teploty a zrážok.</p>
+<pre class="bg-light border rounded p-2"><code>{
+  "error_temp": null,
+  "error_rain": null,
+  "status": "200",
+  "message": "OK",
+  "a_week":    { "rain": 0, "temp_min": 0, "temp_max": 0 },
+  "yesterday": { "rain": 0, "temp_min": 0, "temp_max": 0 },
+  "night":     { "rain": 0, "temp_min": 0, "temp_max": 0 },
+  "today":     { "rain": 0, "temp_min": 0, "temp_max": 0 },
+  "now":       { "temp": 0, "valid": "Y", "timestamp": "d.m.Y H:i:s" },
+  "temp_now": 0
+}</code></pre>
+<p>Chyby oboch volaní: <code>400</code> chýba id alebo token, <code>404</code> zariadenie, <code>403</code> nesprávny token. Pri úspechu je <code>status</code> reťazec, pri chybe číslo.</p>
+<hr>
+<h2 id="komunikácia-so-zariadeniami-firmvér" class="mt-4">Komunikácia so zariadeniami (firmvér)</h2>
+<p>Postup: <code>comm/login</code> → <code>comm/datajson</code> → (ak príde <code>ota_update</code>) <code>comm/update/{id}</code>.</p>
+<p><code>masterPassword</code> je zdieľané tajomstvo servera a zariadenia. Všetky hashe sú SHA-256 ako hex reťazec malými písmenami.</p>
+<h3 id="post-commlogin" class="mt-4"><code>POST comm/login</code></h3>
+<pre class="bg-light border rounded p-2"><code>{
+  "device_name": "&lt;prefix&gt;:&lt;meno&gt;",
+  "login_time": "d.m.Y H:i:s",
+  "appname": "&lt;názov a verzia aplikácie&gt;",
+  "comm_key": "&lt;hash&gt;"
+}</code></pre>
+<p><code>comm_key = sha256(device_name + masterPassword + login_time + appname)</code></p>
+<p>Úspech:</p>
+<pre class="bg-light border rounded p-2"><code>{ "status": 200, "device_id": 0, "session_id": 0, "session_hash": "8 znakov" }</code></pre>
+<p>Chyba: HTTP <code>400</code>, <code>{ "status": 400, "message": "ERR ..." }</code>.</p>
+<p>Nové prihlásenie zruší predchádzajúcu session zariadenia. Session platí 24 hodín.</p>
+<h3 id="post-commdatajson" class="mt-4"><code>POST comm/datajson</code></h3>
+<pre class="bg-light border rounded p-2"><code>{
+  "session_id": 0,
+  "session_hash": "...",
+  "sensors": [
+    {
+      "id": "te",
+      "raw_value": "22.35",
+      "id_sensor_classes": 1,
+      "id_value_types": 1,
+      "preprocess_factor": null,
+      "msg_rate": 600
+    }
+  ],
+  "last_measure": "d.m.Y H:i:s",
+  "priority": 1,
+  "data_length": 0,
+  "payload_hash": "&lt;hash&gt;",
+  "uptime": "71456128",
+  "log": "voliteľná správa"
+}</code></pre>
+<p>Výpočet podpisu:</p>
+<ol start="1">
+	<li><code>data_string</code> = JSON objektu <code>{"sensors":…,"last_measure":…,"priority":…}</code> v tomto poradí kľúčov.</li>
+	<li><code>data_length</code> = dĺžka <code>data_string</code> v bajtoch.</li>
+	<li><code>payload_hash = sha256(data_length + ";" + data_string + masterPassword)</code></li>
+</ol>
+<p>Server si <code>data_string</code> skladá znova cez PHP <code>json_encode</code> s predvolenými voľbami, preto musí sedieť presne: bez medzier, <code>/</code> ako <code>\/</code>, znaky mimo ASCII ako <code>\uXXXX</code> (napr. <code>°</code> = <code>°</code>).</p>
+<ul>
+	<li><code>sensors[].id</code> je názov senzora. Neznámy senzor sa vytvorí automaticky.</li>
+	<li><code>id_sensor_classes</code>, <code>id_value_types</code> a <code>preprocess_factor</code> sú potrebné pri vytvorení nového senzora. <code>msg_rate</code> je voliteľné (predvolene 3600).</li>
+</ul>
+<p>Úspech: <code>{ "status": 200, "message": "OK" }</code>, prípadne aj <code>"ota_update": &lt;updateId&gt;</code>.</p>
+<p>Chyba: HTTP <code>400</code> (vypršaná session <code>401</code>), <code>{ "status": ..., "message": "..." }</code>.</p>
+<h3 id="get-commupdateupdateid" class="mt-4"><code>GET comm/update/{updateId}</code></h3>
+<p>Hlavička požiadavky: <code>x-ra-1: &lt;session_id&gt;:&lt;session_hash&gt;</code></p>
+<p>Úspech: binárny súbor <code>update.bin</code>, hlavička odpovede <code>x-ra-1</code> = SHA-256 súboru. Aktualizácia sa tým označí ako stiahnutá.</p>
+<p>Chyby (<code>text/plain</code>, <code>ERR ...</code>): <code>403</code> session alebo cudzia či neexistujúca aktualizácia, <code>400</code> chýbajúci súbor a iné.</p>
+<h3 id="post-comm" class="mt-4"><code>POST comm</code></h3>
+<p>Testovacie volanie, vráti prijaté dáta: <code>{ "status": 200, "message": "Testovacia akcia.", "data": ... }</code></p>
+<hr>
+<h2 id="ostatné-a-interné-volania" class="mt-4">Ostatné a interné volania</h2>
+<h3 id="get-homepagemyappsettings" class="mt-4"><code>GET homepage/myappsettings</code></h3>
+<p>Konfigurácia bez obalu <code>status</code>: <code>links</code>, <code>appName</code>, <code>dataRetentionDays</code>, <code>minYear</code>, <code>basePath</code>. <code>masterPassword</code> sa nevracia.</p>
+<h3 id="stránky-a-úlohy-html-nie-json" class="mt-4">Stránky a úlohy (HTML, nie JSON)</h3>
+<div class="table-responsive"><table class="table table-sm table-bordered table-striped">
+<thead><tr><th>Cesta</th><th>Popis</th></tr></thead>
+<tbody>
+<tr><td><code>/</code></td><td>úvodná stránka API</td></tr>
+<tr><td><code>monitor/show/{token}/{userId}/</code></td><td>prehľad zariadení užívateľa, token je <code>monitoring_token</code></td></tr>
+<tr><td><code>cron</code></td><td>hodinová úloha (limity, notifikácie, súhrny), o 00. hodine aj čistenie dát</td></tr>
+<tr><td><code>crontask/export</code></td><td>export meraní; vyžaduje registrovanú službu <code>ExportPlugin</code></td></tr>
+</tbody></table></div>
+<p><code>cron</code> a <code>crontask/export</code> fungujú len z povolených IP adries.</p>
+
+{/syntax}
+
+{if $user->isLoggedIn() && $user->isInRole('admin')}
+{syntax off}
+<hr>
+<h2 id="známe-problémy" class="mt-4">Známe problémy</h2>
+<p>Zistené čítaním kódu pri tvorbe dokumentu. Volania neboli spúšťané proti serveru; smerovanie a pravidlá ACL boli overené lokálne.</p>
+<p><strong>Funkčnosť</strong></p>
+<ol start="1">	<li><code>gallery/*</code>: v ACL chýba zdroj <code>Gallery</code>, volanie skončí výnimkou (HTTP 500). Chýbajú aj šablóny galérie.</li>
+	<li><code>chart/view/{viewId}</code>: chýba šablóna <code>Chart/view.latte</code>.</li></ol>
+{/syntax}
+{/if}
+</div>

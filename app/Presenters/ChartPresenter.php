@@ -103,7 +103,7 @@ final class ChartPresenter extends BasePresenter
 							IMG_COLOR_TRANSPARENT
 					]
 					);
-					$this->image->line(
+					imageline($this->image->getImageResource(),
 						$prevPointX,
 						$prevPointY,
 						$x,
@@ -333,6 +333,16 @@ final class ChartPresenter extends BasePresenter
 		);
 	}
 
+	/**
+	 * Prerusovana svetlosedá ciara (4 px ciara, 4 px medzera, ako zastarana imagedashedline()).
+	 * Nahradza imagedashedline(), ktora je v novsich verziach PHP zastarana. */
+	private function dashedLine(int $x1, int $y1, int $x2, int $y2): void
+	{
+		$c = $this->image->colorAllocate(200, 200, 200);
+		$this->image->setStyle([$c, $c, $c, $c, IMG_COLOR_TRANSPARENT, IMG_COLOR_TRANSPARENT, IMG_COLOR_TRANSPARENT, IMG_COLOR_TRANSPARENT]);
+		imageline($this->image->getImageResource(), $x1, $y1, $x2, $y2, IMG_COLOR_STYLED);
+	}
+
 	private function popiskaX(int $x, string $text)
 	{
 		$yPosOffset = 10;
@@ -390,12 +400,11 @@ final class ChartPresenter extends BasePresenter
 					ImageColor::rgb(150, 150, 150)
 				);
 
-				$this->image->dashedLine(
+				$this->dashedLine(
 					$x,
 					$this->chart->marginYT + 1,
 					$x,
-					$this->chart->marginYT + $this->chart->sizeY - 1,
-					ImageColor::rgb(200, 200, 200)
+					$this->chart->marginYT + $this->chart->sizeY - 1
 				);
 
 				$this->popiskaX($x, $curPos->format('d.m.y H'));
@@ -446,12 +455,11 @@ final class ChartPresenter extends BasePresenter
 					);
 				} else {
 					// hodiny
-					$this->image->dashedLine(
+					$this->dashedLine(
 						$x,
 						$this->chart->marginYT + 1,
 						$x,
-						$this->chart->marginYT + $this->chart->sizeY - 1,
-						ImageColor::rgb(200, 200, 200)
+						$this->chart->marginYT + $this->chart->sizeY - 1
 					);
 				}
 
@@ -632,12 +640,11 @@ final class ChartPresenter extends BasePresenter
 
 				if ($tickerVal != 0) {
 					// vodorovna cara
-					$this->image->dashedLine(
+					$this->dashedLine(
 						$this->chart->marginXL + 1,
 						$y,
 						$this->chart->marginXL + $this->chart->sizeX - 1,
-						$y,
-						ImageColor::rgb(200, 200, 200)
+						$y
 					);
 				}
 			}
@@ -886,7 +893,7 @@ final class ChartPresenter extends BasePresenter
 		if (intval($lenDays) == 0) {
 			$lenDays = 3;
 		}
-		if ($dateFrom === "" || $dateFrom === NULL) {
+		if ($dateFrom === "") {
 			$dateFrom = (new DateTime())->modify("-3 day");
 		}
 
@@ -1218,7 +1225,7 @@ final class ChartPresenter extends BasePresenter
 
 	private array $colorsPlus;
 	private array $colorsMinus;
-	private int $colorZero;
+	//private int $colorZero;
 	private int $colorNoData;
 
 	/**
@@ -1235,7 +1242,7 @@ final class ChartPresenter extends BasePresenter
 		// modra od nejsvetlejsi
 		$this->colorsMinus = $this->generateColors(['#c1eeff', '#aad8ec', '#93c3d8',  '#7daec6',  '#6799b3', '#5185a1',  '#3b7290',  '#235e7e',  '#004c6d']);
 
-		$this->colorZero = $this->image->colorAllocate(220, 220, 220);;
+		//$this->colorZero = $this->image->colorAllocate(220, 220, 220);;
 		$this->colorNoData = $this->image->colorAllocate(255, 255, 255);;
 	}
 
@@ -1305,10 +1312,10 @@ final class ChartPresenter extends BasePresenter
 			} else if ($mdays == 29) {
 				$pixelWidth = 10.6896;
 				$pixelWidthCompensation = 0;
-			} else if ($mdays == 28) {
+			} /*else if ($mdays == 28) { // Vzhľadom na pole $days nikdy nenastane
 				$pixelWidth = 11.071;
 				$pixelWidthCompensation = -1;
-			}
+			}*/
 
 			if ($m != 12) {
 				$x1 = self::COVERAGE_MARGIN_H + ($col * self::COVERAGE_COL_SIZE);
@@ -1359,12 +1366,12 @@ final class ChartPresenter extends BasePresenter
 		$this->image->send(Image::PNG);
 	}
 
-	public function renderAvgyears0(int $id, string $token, string $dateFrom, int $lenDays, ?int $altYear = NULL)
+	public function renderAvgyears0(int $id, string $token, string $dateFrom, int $lenDays, ?string $altYear = NULL)
 	{
 		$this->render_Avgyears($id, $token, $dateFrom, $lenDays, $altYear, 0);
 	}
 
-	public function renderAvgyears1(int $id, string $token, string $dateFrom, int $lenDays, ?int $altYear = NULL)
+	public function renderAvgyears1(int $id, string $token, string $dateFrom, int $lenDays, ?string $altYear = NULL)
 	{
 		$this->render_Avgyears($id, $token, $dateFrom, $lenDays, $altYear, 1);
 	}
@@ -1444,10 +1451,10 @@ final class ChartPresenter extends BasePresenter
 				} else if ($mdays == 29) {
 					$pixelWidth = 10.6896;
 					$pixelWidthCompensation = 0;
-				} else if ($mdays == 28) {
+				} /*else if ($mdays == 28) { // Vzhľadom na pole $days nikdy nenastane
 					$pixelWidth = 11.071;
 					$pixelWidthCompensation = -1;
-				}
+				}*/
 
 				if ($m != 12) {
 					$x1 = self::COVERAGE_MARGIN_H + ($col * self::COVERAGE_COL_SIZE);

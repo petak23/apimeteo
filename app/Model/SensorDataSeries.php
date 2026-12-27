@@ -52,9 +52,6 @@ class SensorDataSeries
 	 */
 	public function pushPoint(ChartPoint $point, bool $dailySum = FALSE)
 	{
-		if ($point->value === null) {
-			return;
-		}
 
 		$point->connectedFromPrevious = FALSE;
 
