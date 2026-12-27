@@ -90,7 +90,7 @@ abstract class BasePresenter extends Presenter
 		$user = $this->getUser(); //Nacitanie uzivatela
 
 		// Kontrola ACL
-		if (!($user->isAllowed($this->getName(), $this->action))) {
+		if (!($user->isAllowed($this->getName(), $this->getAction()))) {
 			if (!$this->getUser()->isLoggedIn()) {
 				$this->sendJson([
 						'status' => 401,
