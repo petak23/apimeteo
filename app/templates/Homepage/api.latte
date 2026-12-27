@@ -3,7 +3,7 @@
 <div class="px-2 pb-3">
 
 {syntax off}
-<p>Verzia API: <code>2026-11-25</code> (<code>BasePresenter::$api_version</code>).<br>
+<p>Verzia API: <code>2026-12-10</code> (<code>BasePresenter::$api_version</code>).<br>
 Produkčná adresa: <code>https://apimeteo.echo-msz.eu/</code>. Všetky cesty nižšie sú relatívne k nej.</p>
 <p>Obsah: <a href="#spoločné-pravidlá">Spoločné pravidlá</a> · <a href="#prehľad-volaní">Prehľad</a> · <a href="#užívatelia">Užívatelia</a> · <a href="#zariadenia">Zariadenia</a> · <a href="#senzory">Senzory</a> · <a href="#jednotky">Jednotky</a> · <a href="#pohľady-definície-grafov">Pohľady</a> · <a href="#grafy">Grafy</a> · <a href="#verejné-json-s-tokenom">Verejné JSON</a> · <a href="#komunikácia-so-zariadeniami-firmvér">Komunikácia so zariadeniami</a> · <a href="#ostatné-a-interné-volania">Ostatné</a>{/syntax}{if $user->isLoggedIn() && $user->isInRole('admin')} · <a href="#známe-problémy">Známe problémy</a>{/if}{syntax off}</p>
 <h2 id="spoločné-pravidlá" class="mt-4">Spoločné pravidlá</h2>
@@ -77,6 +77,7 @@ Produkčná adresa: <code>https://apimeteo.echo-msz.eu/</code>. Všetky cesty ni
 <tr><td>GET</td><td><code>json</code></td><td><code>Json:default</code></td><td>verejné</td></tr>
 <tr><td>GET</td><td><code>json/data/{id}/{token}</code></td><td><code>Json:data</code></td><td><code>json_token</code></td></tr>
 <tr><td>GET</td><td><code>json/meteo/{id}/{token}</code></td><td><code>Json:meteo</code></td><td><code>json_token</code></td></tr>
+<tr><td>GET</td><td><code>json/shmu</code></td><td><code>Json:shmu</code></td><td>verejné</td></tr>
 <tr><td>POST</td><td><code>comm</code></td><td><code>Comm:default</code></td><td>verejné (test)</td></tr>
 <tr><td>POST</td><td><code>comm/login</code></td><td><code>Comm:login</code></td><td>podpis zariadenia</td></tr>
 <tr><td>POST</td><td><code>comm/datajson</code></td><td><code>Comm:datajson</code></td><td>session zariadenia</td></tr>
@@ -312,7 +313,7 @@ Chyby: <code>401</code>, <code>400</code> chýbajúce dáta, <code>403</code> po
 <p>Token je <code>json_token</code> zariadenia. Hotové odkazy vracia <code>GET device/{id}</code>.</p>
 <h3 id="get-json" class="mt-4"><code>GET json</code></h3>
 <p>Popis API: <code>{ "status": "200", "message": "JSON API", "data": { "baseUrl", "data_link", "meteo_link" } }</code></p>
-<p>Správny tvar odkazov je <code>json/data/{id}/{token}</code>.</p>
+<p>Správny tvar odkazov je <code>json/data/{id}/{token}</code>. Odkaz na <code>json/shmu</code> sa tu neuvádza.</p>
 <h3 id="get-jsondataidtoken" class="mt-4"><code>GET json/data/{id}/{token}</code></h3>
 <pre class="bg-light border rounded p-2"><code>{
   "status": "200",
@@ -334,7 +335,37 @@ Chyby: <code>401</code>, <code>400</code> chýbajúce dáta, <code>403</code> po
   "now":       { "temp": 0, "valid": "Y", "timestamp": "d.m.Y H:i:s" },
   "temp_now": 0
 }</code></pre>
-<p>Chyby oboch volaní: <code>400</code> chýba id alebo token, <code>404</code> zariadenie, <code>403</code> nesprávny token. Pri úspechu je <code>status</code> reťazec, pri chybe číslo.</p>
+<p>Chyby volaní <code>json/data</code> a <code>json/meteo</code>: <code>400</code> chýba id alebo token, <code>404</code> zariadenie, <code>403</code> nesprávny token. Pri úspechu je <code>status</code> reťazec, pri chybe číslo.</p>
+<h3 id="get-jsonshmu" class="mt-4"><code>GET json/shmu</code></h3>
+<p>Verejné, <strong>bez tokenu</strong>. Dáta stanice SHMÚ Gánovce (open data, licencia CC BY 4.0) za posledných 24 hodín, najnovší záznam prvý. Záznamy ukladá hodinová úloha <code>cron</code>.</p>
+<pre class="bg-light border rounded p-2"><code>{
+  "status": "200",
+  "message": "OK",
+  "source": "Zdroj: SHMÚ, licencia CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/deed.sk)",
+  "station_id": 11952,
+  "station_name": "Gánovce",
+  "station_elevation": 700,
+  "data": [
+    {
+      "data_time": "d.m.Y H:i:s",
+      "t": 0, "tprz": 0, "vlh_rel": 0, "tlak": 0, "vie_pr_rych": 0,
+      "vie_max_rych": 0, "vie_pr_smer": 0, "zra_uhrn": 0, "zglo": 0, "sneh_pokr": 0
+    }
+  ]
+}</code></pre>
+<div class="table-responsive"><table class="table table-sm table-bordered table-striped">
+<thead><tr><th>Pole</th><th>Význam</th></tr></thead>
+<tbody>
+<tr><td><code>t</code>, <code>tprz</code></td><td>teplota vzduchu 2 m, teplota pri zemi [°C]</td></tr>
+<tr><td><code>vlh_rel</code></td><td>relatívna vlhkosť [%]</td></tr>
+<tr><td><code>tlak</code></td><td>tlak vzduchu [hPa]</td></tr>
+<tr><td><code>vie_pr_rych</code>, <code>vie_max_rych</code></td><td>priemerná a maximálna rýchlosť vetra [m/s]</td></tr>
+<tr><td><code>vie_pr_smer</code></td><td>priemerný smer vetra [°]</td></tr>
+<tr><td><code>zra_uhrn</code></td><td>úhrn zrážok [mm]</td></tr>
+<tr><td><code>zglo</code></td><td>globálne žiarenie</td></tr>
+<tr><td><code>sneh_pokr</code></td><td>výška snehovej pokrývky [cm]</td></tr>
+</tbody></table></div>
+<p>Hodnota, ktorú SHMÚ nedodal, je <code>null</code>. <code>station_elevation</code> je v m n. m. Záznamy staršie ako 365 dní sa mažú.</p>
 <hr>
 <h2 id="komunikácia-so-zariadeniami-firmvér" class="mt-4">Komunikácia so zariadeniami (firmvér)</h2>
 <p>Postup: <code>comm/login</code> → <code>comm/datajson</code> → (ak príde <code>ota_update</code>) <code>comm/update/{id}</code>.</p>
@@ -401,7 +432,7 @@ Chyby: <code>401</code>, <code>400</code> chýbajúce dáta, <code>403</code> po
 <tbody>
 <tr><td><code>/</code></td><td>úvodná stránka API</td></tr>
 <tr><td><code>monitor/show/{token}/{userId}/</code></td><td>prehľad zariadení užívateľa, token je <code>monitoring_token</code></td></tr>
-<tr><td><code>cron</code></td><td>hodinová úloha (limity, notifikácie, súhrny), o 00. hodine aj čistenie dát</td></tr>
+<tr><td><code>cron</code></td><td>hodinová úloha (limity, notifikácie, súhrny, sťahovanie dát SHMÚ pre <code>json/shmu</code>), o 00. hodine aj čistenie dát</td></tr>
 <tr><td><code>crontask/export</code></td><td>export meraní; vyžaduje registrovanú službu <code>ExportPlugin</code></td></tr>
 </tbody></table></div>
 <p><code>cron</code> a <code>crontask/export</code> fungujú len z povolených IP adries.</p>

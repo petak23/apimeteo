@@ -1,6 +1,6 @@
 # Meteostanica API – prehľad volaní
 
-Verzia API: `2026-11-25` (`BasePresenter::$api_version`).
+Verzia API: `2026-12-10` (`BasePresenter::$api_version`).
 Produkčná adresa: `https://apimeteo.echo-msz.eu/`. Všetky cesty nižšie sú relatívne k nej.
 
 Obsah: [Spoločné pravidlá](#spoločné-pravidlá) · [Prehľad](#prehľad-volaní) · [Užívatelia](#užívatelia) · [Zariadenia](#zariadenia) · [Senzory](#senzory) · [Jednotky](#jednotky) · [Pohľady](#pohľady-definície-grafov) · [Grafy](#grafy) · [Verejné JSON](#verejné-json-s-tokenom) · [Komunikácia so zariadeniami](#komunikácia-so-zariadeniami-firmvér) · [Ostatné](#ostatné-a-interné-volania) · [Známe problémy](#známe-problémy)
@@ -85,6 +85,7 @@ Výnimky v údajoch zariadení a senzorov, ktoré prichádzajú v ISO 8601: `las
 | GET | `json` | `Json:default` | verejné |
 | GET | `json/data/{id}/{token}` | `Json:data` | `json_token` |
 | GET | `json/meteo/{id}/{token}` | `Json:meteo` | `json_token` |
+| GET | `json/shmu` | `Json:shmu` | verejné |
 | POST | `comm` | `Comm:default` | verejné (test) |
 | POST | `comm/login` | `Comm:login` | podpis zariadenia |
 | POST | `comm/datajson` | `Comm:datajson` | session zariadenia |
@@ -430,7 +431,7 @@ Token je `json_token` zariadenia. Hotové odkazy vracia `GET device/{id}`.
 
 Popis API: `{ "status": "200", "message": "JSON API", "data": { "baseUrl", "data_link", "meteo_link" } }`
 
-Správny tvar odkazov je `json/data/{id}/{token}`.
+Správny tvar odkazov je `json/data/{id}/{token}`. Odkaz na `json/shmu` sa tu neuvádza.
 
 ### `GET json/data/{id}/{token}`
 
@@ -463,7 +464,42 @@ Každý senzor má navyše `status`: `OK`, `too_old_msg` alebo `not_yet_connecte
 }
 ```
 
-Chyby oboch volaní: `400` chýba id alebo token, `404` zariadenie, `403` nesprávny token. Pri úspechu je `status` reťazec, pri chybe číslo.
+Chyby volaní `json/data` a `json/meteo`: `400` chýba id alebo token, `404` zariadenie, `403` nesprávny token. Pri úspechu je `status` reťazec, pri chybe číslo.
+
+### `GET json/shmu`
+
+Verejné, **bez tokenu**. Dáta stanice SHMÚ Gánovce (open data, licencia CC BY 4.0) za posledných 24 hodín, najnovší záznam prvý. Záznamy ukladá hodinová úloha `cron`.
+
+```json
+{
+  "status": "200",
+  "message": "OK",
+  "source": "Zdroj: SHMÚ, licencia CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/deed.sk)",
+  "station_id": 11952,
+  "station_name": "Gánovce",
+  "station_elevation": 700,
+  "data": [
+    {
+      "data_time": "d.m.Y H:i:s",
+      "t": 0, "tprz": 0, "vlh_rel": 0, "tlak": 0, "vie_pr_rych": 0,
+      "vie_max_rych": 0, "vie_pr_smer": 0, "zra_uhrn": 0, "zglo": 0, "sneh_pokr": 0
+    }
+  ]
+}
+```
+
+| Pole | Význam |
+|---|---|
+| `t`, `tprz` | teplota vzduchu 2 m, teplota pri zemi [°C] |
+| `vlh_rel` | relatívna vlhkosť [%] |
+| `tlak` | tlak vzduchu [hPa] |
+| `vie_pr_rych`, `vie_max_rych` | priemerná a maximálna rýchlosť vetra [m/s] |
+| `vie_pr_smer` | priemerný smer vetra [°] |
+| `zra_uhrn` | úhrn zrážok [mm] |
+| `zglo` | globálne žiarenie |
+| `sneh_pokr` | výška snehovej pokrývky [cm] |
+
+Hodnota, ktorú SHMÚ nedodal, je `null`. `station_elevation` je v m n. m. Záznamy staršie ako 365 dní sa mažú.
 
 ---
 
@@ -562,7 +598,7 @@ Konfigurácia bez obalu `status`: `links`, `appName`, `dataRetentionDays`, `minY
 |---|---|
 | `/` | úvodná stránka API |
 | `monitor/show/{token}/{userId}/` | prehľad zariadení užívateľa, token je `monitoring_token` |
-| `cron` | hodinová úloha (limity, notifikácie, súhrny), o 00. hodine aj čistenie dát |
+| `cron` | hodinová úloha (limity, notifikácie, súhrny, sťahovanie dát SHMÚ pre `json/shmu`), o 00. hodine aj čistenie dát |
 | `crontask/export` | export meraní; vyžaduje registrovanú službu `ExportPlugin` |
 
 `cron` a `crontask/export` fungujú len z povolených IP adries.
